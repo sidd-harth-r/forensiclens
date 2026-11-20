@@ -12,17 +12,21 @@ from __future__ import annotations
 
 import logging
 import math
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.deps import get_verified_case_dir, validate_identifier
 from app.api.retrieval import get_retrieval_orchestrator
-from app.config import get_cases_dir
+from app.config import get_cases_dir, get_llm_settings, get_retain_raw_llm_output
+from app.llm.factory import get_llm_provider
 from app.llm.provider import (
+    ExtractionConfig,
     LLMOutputFormatError,
     LLMProviderError,
     LLMProviderUnavailableError,
+    LLMTimeoutError,
 )
 from app.retrieval.embeddings import ModelNotReadyError
 from app.retrieval.schemas import RetrievalMode, RetrievalSearchRequest
@@ -32,13 +36,24 @@ from app.verification.engine import (
     CrossCaseViolationError,
     DeterministicVerificationEngine,
 )
-from app.verification.extractor import ClaimExtractor
+from app.verification.extractor import (
+    ERROR_INTERNAL,
+    ERROR_MALFORMED_OUTPUT,
+    ERROR_PERSISTENCE,
+    ERROR_PROVIDER_FAILURE,
+    ERROR_PROVIDER_TIMEOUT,
+    ERROR_PROVIDER_UNAVAILABLE,
+    ERROR_RETRIEVAL_FAILURE,
+    ERROR_RETRIEVAL_UNAVAILABLE,
+    ClaimExtractor,
+    new_extraction_run_id,
+)
 from app.verification.persistence import (
     get_case_claims,
     get_claim_by_id,
     get_claim_verification_history,
     save_claim_verification,
-    save_extracted_claims,
+    save_extraction_run,
 )
 from app.verification.schemas import (
     ClaimExtractionRequest,
@@ -46,6 +61,8 @@ from app.verification.schemas import (
     ClaimListResponse,
     ClaimType,
     ClaimVerificationResult,
+    ExtractionRun,
+    ExtractionRunStatus,
     VerificationStatus,
 )
 
@@ -59,10 +76,14 @@ _verification_engine: Optional[DeterministicVerificationEngine] = None
 
 
 def get_claim_extractor() -> ClaimExtractor:
-    """Dependency provider for ClaimExtractor."""
+    """
+    Dependency provider for ClaimExtractor, backed by the explicitly configured
+    LLM provider (LLM_PROVIDER: 'fake' by default, or 'llama_cpp'). Creating the
+    provider never loads a model; a llama_cpp model loads on first extraction.
+    """
     global _claim_extractor
     if _claim_extractor is None:
-        _claim_extractor = ClaimExtractor()
+        _claim_extractor = ClaimExtractor(get_llm_provider())
     return _claim_extractor
 
 
@@ -117,40 +138,49 @@ def extract_case_claims(
                 detail=f"Invalid retrieval_mode '{payload.retrieval_mode}'. Valid modes: {[m.value for m in RetrievalMode]}",
             )
 
+    run_id = new_extraction_run_id()
+    started_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    llm_settings = get_llm_settings()
+    cfg = ExtractionConfig(
+        retain_raw_output=get_retain_raw_llm_output(),
+        max_output_tokens=llm_settings.max_output_tokens,
+        timeout_seconds=llm_settings.timeout_seconds,
+    )
+
+    def record_failure(exc: BaseException, category: str) -> None:
+        """Best-effort FAILED-run record; never masks the original error."""
+        try:
+            run = getattr(exc, "extraction_run", None)
+            if run is None:
+                run = extractor.build_run(
+                    run_id=run_id,
+                    case_id=case_id,
+                    query=payload.query,
+                    investigation_id=payload.investigation_id,
+                    cfg=cfg,
+                    started_at=started_at,
+                    status=ExtractionRunStatus.FAILED,
+                    retrieval_mode=mode.value,
+                    retrieval_limit=payload.retrieval_limit,
+                    evidence_candidate_count=0,
+                    error_category=category,
+                    error_message=str(exc),
+                )
+            save_extraction_run(case_id, run, [], data_dir=cases_dir)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not record FAILED extraction run %s for case '%s'", run_id, case_id)
+
+    # Step 1: Retrieve candidate evidence using existing retrieval orchestrator
     try:
-        # Step 1: Retrieve candidate evidence using existing retrieval orchestrator
         search_req = RetrievalSearchRequest(
             query=payload.query,
             topK=payload.retrieval_limit,
             mode=mode,
         )
         search_res = orchestrator.search(cases_dir, case_id, search_req)
-
-        # Step 2: Extract atomic claims grounded in retrieved evidence
-        extraction_res = extractor.extract_claims(
-            case_id=case_id,
-            query=payload.query,
-            evidence_records=search_res.items,
-            investigation_id=payload.investigation_id,
-        )
-
-        # Step 3: Controlled persistence (strictly UNVERIFIED, zero verification run)
-        if extraction_res.extracted_claims:
-            save_extracted_claims(case_id, extraction_res.extracted_claims, data_dir=cases_dir)
-
-        return extraction_res
-
-    except (ModelNotReadyError, LLMProviderUnavailableError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        )
-    except (LLMOutputFormatError, LLMProviderError) as exc:
-        logger.exception("LLM extraction failed for case '%s'", case_id)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Claim extraction model failed to produce valid output.",
-        )
+    except ModelNotReadyError as exc:
+        record_failure(exc, ERROR_RETRIEVAL_UNAVAILABLE)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     except FileNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -159,11 +189,97 @@ def extract_case_claims(
     except HTTPException:
         raise
     except Exception as exc:
-        logger.exception("Claim extraction failed for case '%s'", case_id)
+        logger.exception("Evidence retrieval failed during claim extraction for case '%s'", case_id)
+        record_failure(exc, ERROR_RETRIEVAL_FAILURE)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred while extracting claims.",
         )
+
+    # Step 2: Extract atomic claims grounded in retrieved evidence (with provenance)
+    try:
+        outcome = extractor.extract_with_provenance(
+            case_id=case_id,
+            query=payload.query,
+            evidence_records=search_res.items,
+            investigation_id=payload.investigation_id,
+            config=cfg,
+            run_id=run_id,
+            retrieval_mode=mode.value,
+            retrieval_limit=payload.retrieval_limit,
+            started_at=started_at,
+        )
+    except LLMProviderUnavailableError as exc:
+        record_failure(exc, ERROR_PROVIDER_UNAVAILABLE)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+    except LLMOutputFormatError as exc:
+        logger.warning("Model output rejected for case '%s' (run %s): %s", case_id, run_id, exc)
+        record_failure(exc, ERROR_MALFORMED_OUTPUT)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            # The message describes the defect only; it never echoes model text.
+            detail=f"Claim extraction model failed to produce valid output: {exc}",
+        )
+    except LLMTimeoutError as exc:
+        logger.warning("Model inference timed out for case '%s' (run %s)", case_id, run_id)
+        record_failure(exc, ERROR_PROVIDER_TIMEOUT)
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc))
+    except LLMProviderError as exc:
+        logger.exception("LLM extraction failed for case '%s'", case_id)
+        record_failure(exc, ERROR_PROVIDER_FAILURE)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Claim extraction model failed to produce valid output.",
+        )
+    except Exception as exc:
+        logger.exception("Claim extraction failed for case '%s'", case_id)
+        record_failure(exc, ERROR_INTERNAL)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal error occurred while extracting claims.",
+        )
+
+    # Step 3: Controlled persistence — run record and claims in one transaction
+    # (claims strictly UNVERIFIED, zero verification run)
+    extraction_res = outcome.response
+    try:
+        recorded = save_extraction_run(
+            case_id, outcome.run, extraction_res.extracted_claims, data_dir=cases_dir
+        )
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Forensic case '{case_id}' does not exist.",
+        )
+    except Exception as exc:
+        logger.exception("Persisting extraction run %s failed for case '%s'", run_id, case_id)
+        try:
+            failed = ExtractionRun.model_validate(
+                {
+                    **outcome.run.model_dump(by_alias=True),
+                    "status": ExtractionRunStatus.FAILED.value,
+                    "errorCategory": ERROR_PERSISTENCE,
+                    "errorMessage": str(exc)[:1000],
+                    "claimsExtractedCount": 0,
+                }
+            )
+            exc.extraction_run = failed  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not build FAILED run after persistence error")
+        record_failure(exc, ERROR_PERSISTENCE)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal error occurred while extracting claims.",
+        )
+
+    if not recorded:
+        extraction_res.extraction_run_id = None
+        extraction_res.warnings.append(
+            "Extraction provenance was not recorded: this case database predates "
+            "extraction-run provenance (schema version < 5). Upgrade it explicitly with "
+            f"`python -m app.cases.upgrade --case {case_id}`."
+        )
+    return extraction_res
 
 
 @router.get(

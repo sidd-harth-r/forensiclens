@@ -4,6 +4,9 @@ ForensicLens Backend application entrypoint.
 
 from __future__ import annotations
 
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -14,11 +17,30 @@ from app.api.timeline import router as timeline_router
 from app.api.sessions import router as sessions_router
 from app.api.retrieval import router as retrieval_router
 from app.api.claims import router as claims_router
+from app.config import get_llm_settings
+from app.llm.factory import shutdown_llm_provider
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Validate the LLM configuration at startup (an unsupported provider name or an
+    # invalid value stops the server). No model is loaded here.
+    settings = get_llm_settings()
+    logger.info("Configured LLM provider: %s", settings.provider)
+    try:
+        yield
+    finally:
+        # Release the local model (if one was loaded) on shutdown.
+        shutdown_llm_provider()
+
 
 app = FastAPI(
     title="ForensicLens Backend",
     description="Privacy-Preserving, Verifiable Digital Forensics API",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 # CORS middleware for local Vite frontend communication

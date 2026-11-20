@@ -45,3 +45,6 @@ htmlcov/
 *.sqlite3
 *.db-shm
 *.db-wal
+
+# Local offline wheel cache (Step 10: requirements-llm.txt)
+wheelhouse/

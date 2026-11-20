@@ -1,0 +1,25 @@
+# Optional local-LLM dependency for LLM_PROVIDER=llama_cpp (Step 10 B2).
+# Deliberately NOT part of requirements.txt: the application and the test suite
+# run without it (FakeLLMProvider is the default provider).
+#
+# Target: the existing backend virtual environment (CPython 3.10.11, Windows x64).
+# CPU-only prebuilt wheel from the official llama-cpp-python CPU wheel index; no
+# CUDA, no compiler, no PyTorch changes. Hashes pin the exact Windows/cp310 files.
+#
+# Install (from backend/):
+#   .venv\Scripts\python.exe -m pip install --no-deps --only-binary=:all: --require-hashes -r requirements-llm.txt
+#   .venv\Scripts\python.exe -m pip check
+#
+# --no-deps: the remaining runtime dependencies (numpy, jinja2, typing-extensions)
+# are already pinned in requirements.txt / installed; pip check confirms them.
+# This file installs no model weights. Models are placed manually in LLM_MODELS_DIR.
+
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+
+# llama_cpp_python-0.3.19-cp310-cp310-win_amd64.whl (CPU build, released 2026-03-26)
+llama-cpp-python==0.3.19 \
+    --hash=sha256:ff4b903dda92cae7f674a1b62da3c0cf72b3e75d34ec6de21d64ad689f02fc11
+
+# Runtime dependency of llama-cpp-python not otherwise installed (pure Python wheel).
+diskcache==5.6.3 \
+    --hash=sha256:5e31b2d5fbad117cc363ebaf6b689474db18a1f6438bc82358b024abd4c2ca19

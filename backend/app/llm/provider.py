@@ -4,7 +4,9 @@ LLM Provider Abstraction for ForensicLens Evidence-Grounded Claim Extraction.
 Defines:
 - BaseLLMProvider: Abstract interface for LLM extraction providers.
 - FakeLLMProvider: Deterministic fake provider for offline testing with zero network/model dependencies.
-- LlamaCppProvider: Explicitly unavailable provider stub reserved for Step 10 local GGUF integration.
+- LlamaCppProvider: Local offline GGUF inference via llama-cpp-python (app.llm.llamacpp_provider,
+  re-exported here). Providers are selected explicitly by app.llm.factory; there is no
+  cloud provider and no fallback between providers.
 - ExtractionConfig: Configuration for extraction limits, bounded context, and model parameters.
 """
 
@@ -29,6 +31,22 @@ class LLMOutputFormatError(LLMProviderError):
     """Raised when model output violates format expectations or is malformed JSON."""
 
 
+class LLMResponseTooLargeError(LLMOutputFormatError):
+    """Raised when a model response exceeds ExtractionConfig.max_response_chars (rejected before parsing)."""
+
+
+class LLMProviderBusyError(LLMProviderUnavailableError):
+    """Raised when the (serialized) local model stays busy longer than the extraction timeout."""
+
+
+class LLMTimeoutError(LLMProviderError):
+    """Raised when inference exceeds ExtractionConfig.timeout_seconds and is stopped."""
+
+
+class LLMContextOverflowError(LLMProviderError):
+    """Raised when the prompt leaves too little of the model's context window for output."""
+
+
 class ExtractionConfig(BaseModel):
     """
     Configuration parameters governing claim extraction and context bounding.
@@ -40,6 +58,20 @@ class ExtractionConfig(BaseModel):
     temperature: float = Field(0.0, ge=0.0, le=1.0, description="Sampling temperature (deterministic 0.0)")
     model_identifier: str = Field("deterministic-fake", description="Model identifier string")
     timeout_seconds: float = Field(30.0, ge=1.0, le=300.0, description="Maximum execution timeout in seconds")
+    max_output_tokens: int = Field(
+        2048, ge=16, le=8192, description="Maximum tokens a provider may generate for one extraction"
+    )
+    max_response_chars: int = Field(
+        200_000, ge=1_000, le=2_000_000, description="Model responses longer than this are rejected before parsing"
+    )
+    max_claim_items: int = Field(
+        200, ge=1, le=5_000, description="Maximum claim objects examined from one response (excess is ignored with a warning)"
+    )
+    retain_raw_output: bool = Field(
+        False,
+        description="Store the raw model response text in the extraction-run record. Off by default; "
+        "the response SHA-256 and the structured result are always recorded.",
+    )
 
 
 class BaseLLMProvider(ABC):
@@ -84,6 +116,25 @@ class BaseLLMProvider(ABC):
             LLMProviderUnavailableError: If the provider is not operational.
             LLMProviderError: If inference fails.
         """
+
+    def provenance(self) -> Dict[str, Any]:
+        """
+        Describe exactly what produced an extraction, for the extraction-run record.
+
+        Keys: provider, model_identifier, model_sha256, model_file_name,
+        model_size_bytes, runtime_version, runtime_config. Providers backed by a
+        model file override this to report the file's verified SHA-256.
+        Must not load a model or perform inference.
+        """
+        return {
+            "provider": self.provider_name,
+            "model_identifier": self.model_identifier,
+            "model_sha256": None,
+            "model_file_name": None,
+            "model_size_bytes": None,
+            "runtime_version": None,
+            "runtime_config": {},
+        }
 
 
 class FakeLLMProvider(BaseLLMProvider):
@@ -359,36 +410,13 @@ class FakeLLMProvider(BaseLLMProvider):
         return json.dumps({"claims": claims}, indent=2)
 
 
-class LlamaCppProvider(BaseLLMProvider):
+def __getattr__(name: str) -> Any:
     """
-    Llama.cpp local GGUF provider placeholder.
-
-    Explicitly non-operational in Step 9. Raises LLMProviderUnavailableError
-    until Step 10 local offline GGUF inference implementation.
+    Lazy re-export for backward compatibility (`from app.llm.provider import LlamaCppProvider`).
+    Resolved on access because the implementation module imports the classes above.
     """
+    if name == "LlamaCppProvider":
+        from app.llm.llamacpp_provider import LlamaCppProvider
 
-    def __init__(self, model_path: Optional[str] = None):
-        self._model_path = model_path
-
-    @property
-    def provider_name(self) -> str:
-        return "llama_cpp"
-
-    @property
-    def model_identifier(self) -> str:
-        return "local-gguf-offline-step10"
-
-    @property
-    def is_available(self) -> bool:
-        return False
-
-    def generate(
-        self,
-        system_instruction: str,
-        user_prompt: str,
-        config: Optional[ExtractionConfig] = None,
-    ) -> str:
-        raise LLMProviderUnavailableError(
-            "LlamaCppProvider is not operational in Step 9. "
-            "Local offline GGUF inference integration is scheduled for Step 10."
-        )
+        return LlamaCppProvider
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
