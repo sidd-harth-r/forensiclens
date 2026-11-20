@@ -62,10 +62,11 @@ class TestMigration003Fresh:
 
     def test_schema_version_is_current(self, tmp_case):
         case_id, db_path, conn = tmp_case
-        assert SCHEMA_VERSION == 4
+        # Migration 006 (raw_records_fts rebuild) is the latest schema.
+        assert SCHEMA_VERSION == 6
         schema_info = verify_schema(conn)
         assert schema_info["valid"] is True
-        assert schema_info["schema_version"] == 4
+        assert schema_info["schema_version"] == 6
 
     def test_claims_table_columns(self, tmp_case):
         _, _, conn = tmp_case

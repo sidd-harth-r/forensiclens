@@ -126,6 +126,11 @@ class Claim(BaseModel):
         VerificationStatus.UNVERIFIED, alias="currentStatus", description="Derived current verification status"
     )
     created_at: str = Field(..., alias="createdAt", description="UTC creation timestamp")
+    extraction_run_id: Optional[str] = Field(
+        None,
+        alias="extractionRunId",
+        description="Extraction run that produced this claim (null for claims extracted before run provenance)",
+    )
 
 
 class ClaimVerificationResult(BaseModel):
@@ -194,6 +199,74 @@ class ClaimExtractionResponse(BaseModel):
     warnings: List[str] = Field(default_factory=list, description="Validation warnings or citation rejections")
     omitted_evidence_count: int = Field(0, alias="omittedEvidenceCount", description="Evidence records omitted due to limits")
     truncated_evidence_count: int = Field(0, alias="truncatedEvidenceCount", description="Evidence records truncated due to limits")
+    rejected_claim_count: int = Field(
+        0, alias="rejectedClaimCount", description="Model claim objects rejected by validation (incl. duplicates and limits)"
+    )
+    extraction_run_id: Optional[str] = Field(
+        None,
+        alias="extractionRunId",
+        description="Provenance record of this extraction (null if the case database predates run provenance)",
+    )
+
+
+class ExtractionRunStatus(str, Enum):
+    """Final outcome of an extraction run (runs are recorded once, when finished)."""
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class ExtractionRun(BaseModel):
+    """
+    Immutable provenance record of one claim-extraction attempt.
+
+    Records what produced the claims (provider, model file hash, runtime), how
+    (prompt and output-schema versions, full extraction configuration), from what
+    (query, retrieval parameters, evidence counts) and the outcome (claim counts,
+    warnings, response hash, structured result, or the failure category).
+    """
+    model_config = ConfigDict(populate_by_name=True)
+
+    extraction_run_id: str = Field(..., alias="extractionRunId")
+    case_id: str = Field(..., alias="caseId")
+    investigation_id: Optional[str] = Field(None, alias="investigationId")
+    status: ExtractionRunStatus
+    error_category: Optional[str] = Field(None, alias="errorCategory")
+    error_message: Optional[str] = Field(None, alias="errorMessage")
+    query_text: str = Field(..., alias="queryText")
+    query_sha256: str = Field(..., alias="querySha256")
+    retrieval_mode: Optional[str] = Field(None, alias="retrievalMode")
+    retrieval_limit: Optional[int] = Field(None, alias="retrievalLimit")
+    provider: str
+    model_identifier: Optional[str] = Field(None, alias="modelIdentifier")
+    model_sha256: Optional[str] = Field(None, alias="modelSha256")
+    model_file_name: Optional[str] = Field(None, alias="modelFileName")
+    model_size_bytes: Optional[int] = Field(None, alias="modelSizeBytes")
+    runtime_version: Optional[str] = Field(None, alias="runtimeVersion")
+    extraction_method: Optional[ExtractionMethod] = Field(None, alias="extractionMethod")
+    prompt_version: str = Field(..., alias="promptVersion")
+    output_schema_version: str = Field(..., alias="outputSchemaVersion")
+    extraction_config: Dict[str, Any] = Field(default_factory=dict, alias="extractionConfig")
+    evidence_candidate_count: int = Field(0, ge=0, alias="evidenceCandidateCount")
+    evidence_included_count: int = Field(0, ge=0, alias="evidenceIncludedCount")
+    evidence_omitted_count: int = Field(0, ge=0, alias="evidenceOmittedCount")
+    evidence_truncated_count: int = Field(0, ge=0, alias="evidenceTruncatedCount")
+    claims_extracted_count: int = Field(0, ge=0, alias="claimsExtractedCount")
+    claims_rejected_count: int = Field(0, ge=0, alias="claimsRejectedCount")
+    warnings: List[str] = Field(default_factory=list)
+    raw_output_sha256: Optional[str] = Field(None, alias="rawOutputSha256")
+    raw_output_chars: Optional[int] = Field(None, alias="rawOutputChars")
+    raw_output_text: Optional[str] = Field(None, alias="rawOutputText")
+    result: Optional[Dict[str, Any]] = Field(None, description="Structured per-item extraction outcome")
+    started_at: str = Field(..., alias="startedAt")
+    completed_at: str = Field(..., alias="completedAt")
+
+    @model_validator(mode="after")
+    def validate_outcome(self) -> "ExtractionRun":
+        if self.status == ExtractionRunStatus.COMPLETED and self.error_category is not None:
+            raise ValueError("A COMPLETED extraction run cannot carry an error_category.")
+        if self.status == ExtractionRunStatus.FAILED and not self.error_category:
+            raise ValueError("A FAILED extraction run must carry an error_category.")
+        return self
 
 
 class ClaimVerificationRequest(BaseModel):

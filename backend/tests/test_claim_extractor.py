@@ -104,11 +104,14 @@ class TestLLMProviders:
         with pytest.raises(LLMProviderUnavailableError, match="unavailability"):
             provider.generate("sys", "usr")
 
-    def test_llamacpp_provider_explicitly_unavailable(self):
+    def test_llamacpp_provider_unavailable_without_dependency_or_model(self, monkeypatch):
+        # Step 10 B2: the real provider is unavailable (never falls back) until
+        # llama-cpp-python is installed and a local model is configured.
+        monkeypatch.delenv("LLM_MODEL_PATH", raising=False)
         provider = LlamaCppProvider()
         assert provider.provider_name == "llama_cpp"
         assert provider.is_available is False
-        with pytest.raises(LLMProviderUnavailableError, match="Step 10"):
+        with pytest.raises(LLMProviderUnavailableError, match="not installed|No local model is configured"):
             provider.generate("sys", "usr")
 
 
