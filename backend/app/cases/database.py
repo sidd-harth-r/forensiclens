@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 # Schema version corresponding to latest migration
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6
 
 # Migration directory relative to this file
 _MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "migrations"
@@ -745,6 +745,7 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
         "privacy_configs",
         "audit_records",
         "reports",
+        "extraction_runs",
     ]
 )
 

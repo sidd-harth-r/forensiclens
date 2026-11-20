@@ -1,0 +1,26 @@
+-- ForensicLens Migration 006: rebuild raw_records_fts
+-- Migration: 006_rebuild_raw_records_fts.sql
+-- Database target: SQLite + FTS5
+-- Specification: docs/DATABASE.md, docs/RETRIEVAL.md
+--
+-- Repairs the raw_records_fts lexical index.
+--
+-- Defect in migration 002 (left unmodified; its checksum is recorded in
+-- existing case databases): its initial-population statement
+--
+--     INSERT INTO raw_records_fts (rowid, raw_text)
+--     SELECT rowid, raw_text FROM raw_records
+--     WHERE rowid NOT IN (SELECT rowid FROM raw_records_fts);
+--
+-- inserts nothing. raw_records_fts is an EXTERNAL-CONTENT table
+-- (content = 'raw_records'), so "SELECT rowid FROM raw_records_fts" reads the
+-- rowids of the content table, not of the index. Every raw record that existed
+-- when 002 ran was therefore never indexed, and keyword search silently missed
+-- them. Records inserted later are indexed by the raw_records_ai trigger.
+--
+-- 'rebuild' discards the index and rebuilds it from the content table. It is
+-- deterministic and idempotent: correct for an empty index, a partially
+-- populated index and an already fully populated index alike. It changes no
+-- row of raw_records or any other regular table.
+
+INSERT INTO raw_records_fts(raw_records_fts) VALUES('rebuild');

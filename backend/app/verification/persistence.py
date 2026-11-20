@@ -44,6 +44,8 @@ from app.verification.schemas import (
     ClaimType,
     ClaimVerificationResult,
     EvidenceReference,
+    ExtractionRun,
+    ExtractionRunStatus,
     VerificationStatus,
 )
 
@@ -226,80 +228,299 @@ def save_extracted_claims(
         raise FileNotFoundError(f"Case database '{case_id}' not found at {db_path}.")
 
     conn = open_case_db(db_path, create=False)
-    persisted_claims: List[Claim] = []
     try:
-        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with_run_column = case_supports_extraction_runs(conn)
         with conn:
-            for claim in claims:
-                # Security invariant: newly extracted claims MUST start as UNVERIFIED
-                claim.current_status = VerificationStatus.UNVERIFIED
+            return _insert_claims(conn, case_id, claims, with_run_column=with_run_column)
+    finally:
+        close_case_db(conn)
 
-                # Eliminate unsafe INSERT OR IGNORE: use standard INSERT
-                # If a claim_id already exists, UNIQUE constraint triggers and aborts batch
-                conn.execute(
-                    """
-                    INSERT INTO claims (
-                        claim_id, case_id, investigation_id, claim_type,
-                        statement, subject, action, object, source_ip,
-                        destination_ip, source_port, timestamp_claimed,
-                        time_range_start, time_range_end, attributes_json,
-                        model_output_json, status, extraction_method,
-                        compiler_version, confidence, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        claim.claim_id,
-                        case_id,
-                        claim.investigation_id,
-                        claim.claim_type.value,
-                        claim.statement,
-                        claim.subject,
-                        claim.action,
-                        claim.object,
-                        claim.source_ip,
-                        claim.destination_ip,
-                        claim.source_port,
-                        claim.timestamp_claimed,
-                        claim.time_range_start,
-                        claim.time_range_end,
-                        json.dumps(claim.attributes),
-                        claim.model_output_json,
-                        VerificationStatus.UNVERIFIED.value,
-                        claim.extraction_method.value,
-                        claim.compiler_version,
-                        claim.confidence,
-                        claim.created_at or now_utc,
-                    ),
-                )
 
-                for ref in claim.evidence_references:
-                    ref_id = ref.claim_evidence_id or f"CE_{uuid.uuid4().hex[:12].upper()}"
-                    conn.execute(
-                        """
-                        INSERT INTO claim_evidence (
-                            claim_evidence_id, claim_id, evidence_id, raw_record_id,
-                            event_id, role, record_no, line_number, byte_start,
-                            byte_end, snippet, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            ref_id,
-                            claim.claim_id,
-                            ref.evidence_id,
-                            ref.raw_record_id,
-                            ref.event_id,
-                            ref.role.value,
-                            ref.record_no,
-                            ref.line_number,
-                            ref.byte_start,
-                            ref.byte_end,
-                            ref.snippet,
-                            ref.created_at or now_utc,
-                        ),
-                    )
-                persisted_claims.append(claim)
+def case_supports_extraction_runs(conn: sqlite3.Connection) -> bool:
+    """
+    True when the case database has the extraction-run provenance schema
+    (migration 005). Case databases are upgraded explicitly, never implicitly,
+    so older databases must keep working without it.
+    """
+    table = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'extraction_runs'"
+    ).fetchone()
+    if not table:
+        return False
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(claims)").fetchall()}
+    return "extraction_run_id" in cols
 
-        return persisted_claims
+
+def _insert_claims(
+    conn: sqlite3.Connection,
+    case_id: str,
+    claims: List[Claim],
+    *,
+    with_run_column: bool,
+) -> List[Claim]:
+    """Insert claims and their citations on an open transaction (caller commits)."""
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    persisted_claims: List[Claim] = []
+    for claim in claims:
+        # Security invariant: newly extracted claims MUST start as UNVERIFIED
+        claim.current_status = VerificationStatus.UNVERIFIED
+
+        columns = [
+            "claim_id", "case_id", "investigation_id", "claim_type",
+            "statement", "subject", "action", "object", "source_ip",
+            "destination_ip", "source_port", "timestamp_claimed",
+            "time_range_start", "time_range_end", "attributes_json",
+            "model_output_json", "status", "extraction_method",
+            "compiler_version", "confidence", "created_at",
+        ]
+        values: List[Any] = [
+            claim.claim_id,
+            case_id,
+            claim.investigation_id,
+            claim.claim_type.value,
+            claim.statement,
+            claim.subject,
+            claim.action,
+            claim.object,
+            claim.source_ip,
+            claim.destination_ip,
+            claim.source_port,
+            claim.timestamp_claimed,
+            claim.time_range_start,
+            claim.time_range_end,
+            json.dumps(claim.attributes),
+            claim.model_output_json,
+            VerificationStatus.UNVERIFIED.value,
+            claim.extraction_method.value,
+            claim.compiler_version,
+            claim.confidence,
+            claim.created_at or now_utc,
+        ]
+        if with_run_column:
+            columns.append("extraction_run_id")
+            values.append(claim.extraction_run_id)
+
+        # Eliminate unsafe INSERT OR IGNORE: use standard INSERT
+        # If a claim_id already exists, UNIQUE constraint triggers and aborts batch
+        conn.execute(
+            f"INSERT INTO claims ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+            values,
+        )
+
+        for ref in claim.evidence_references:
+            ref_id = ref.claim_evidence_id or f"CE_{uuid.uuid4().hex[:12].upper()}"
+            conn.execute(
+                """
+                INSERT INTO claim_evidence (
+                    claim_evidence_id, claim_id, evidence_id, raw_record_id,
+                    event_id, role, record_no, line_number, byte_start,
+                    byte_end, snippet, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ref_id,
+                    claim.claim_id,
+                    ref.evidence_id,
+                    ref.raw_record_id,
+                    ref.event_id,
+                    ref.role.value,
+                    ref.record_no,
+                    ref.line_number,
+                    ref.byte_start,
+                    ref.byte_end,
+                    ref.snippet,
+                    ref.created_at or now_utc,
+                ),
+            )
+        persisted_claims.append(claim)
+    return persisted_claims
+
+
+def save_extraction_run(
+    case_id: str,
+    run: ExtractionRun,
+    claims: Optional[List[Claim]] = None,
+    data_dir: Optional[str | Path] = None,
+) -> bool:
+    """
+    Persist an extraction run and the claims it produced in ONE transaction.
+
+    Guarantees:
+    - The run record and every claim/citation commit together or not at all.
+    - Run and claims must belong to case_id; claims must reference this run.
+    - FAILED runs carry no claims.
+    - Claims are always stored UNVERIFIED (see _insert_claims).
+
+    Returns:
+        True if the run was recorded. False if the case database predates
+        extraction-run provenance (schema < 5): the claims are then still saved
+        (without a run link), so extraction keeps working until the case is
+        explicitly upgraded with app.cases.upgrade.
+
+    Raises:
+        ValueError: On case/run mismatches or claims attached to a FAILED run.
+        FileNotFoundError: If the case database does not exist.
+        sqlite3.Error: If the transaction fails (nothing is persisted).
+    """
+    claims = list(claims or [])
+    if run.case_id != case_id:
+        raise ValueError(
+            f"Cross-case integrity violation: extraction run '{run.extraction_run_id}' "
+            f"belongs to case '{run.case_id}', not '{case_id}'."
+        )
+    if run.status == ExtractionRunStatus.FAILED and claims:
+        raise ValueError("A FAILED extraction run cannot carry claims.")
+    for claim in claims:
+        if claim.case_id != case_id:
+            raise ValueError(
+                f"Cross-case integrity violation: Claim '{claim.claim_id}' has case_id '{claim.case_id}', "
+                f"which does not match target case '{case_id}'."
+            )
+        if claim.extraction_run_id not in (None, run.extraction_run_id):
+            raise ValueError(
+                f"Claim '{claim.claim_id}' references extraction run '{claim.extraction_run_id}', "
+                f"not '{run.extraction_run_id}'."
+            )
+
+    cases_dir = Path(data_dir) if data_dir else get_cases_dir()
+    db_path = get_case_db_path(cases_dir, case_id)
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Case database '{case_id}' not found at {db_path}.")
+
+    conn = open_case_db(db_path, create=False)
+    try:
+        if not case_supports_extraction_runs(conn):
+            if claims:
+                legacy = [c.model_copy(update={"extraction_run_id": None}) for c in claims]
+                with conn:
+                    _insert_claims(conn, case_id, legacy, with_run_column=False)
+                for original in claims:
+                    original.extraction_run_id = None
+            logger.warning(
+                "Case '%s' database predates extraction-run provenance; run %s not recorded "
+                "(upgrade explicitly with `python -m app.cases.upgrade --case %s`).",
+                case_id, run.extraction_run_id, case_id,
+            )
+            return False
+
+        for claim in claims:
+            claim.extraction_run_id = run.extraction_run_id
+
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO extraction_runs (
+                    extraction_run_id, case_id, investigation_id, status, error_category,
+                    error_message, query_text, query_sha256, retrieval_mode, retrieval_limit,
+                    provider, model_identifier, model_sha256, model_file_name, model_size_bytes,
+                    runtime_version, extraction_method, prompt_version, output_schema_version,
+                    extraction_config_json, evidence_candidate_count, evidence_included_count,
+                    evidence_omitted_count, evidence_truncated_count, claims_extracted_count,
+                    claims_rejected_count, warnings_json, raw_output_sha256, raw_output_chars,
+                    raw_output_text, result_json, started_at, completed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run.extraction_run_id,
+                    case_id,
+                    run.investigation_id,
+                    run.status.value,
+                    run.error_category,
+                    run.error_message,
+                    run.query_text,
+                    run.query_sha256,
+                    run.retrieval_mode,
+                    run.retrieval_limit,
+                    run.provider,
+                    run.model_identifier,
+                    run.model_sha256,
+                    run.model_file_name,
+                    run.model_size_bytes,
+                    run.runtime_version,
+                    run.extraction_method.value if run.extraction_method else None,
+                    run.prompt_version,
+                    run.output_schema_version,
+                    json.dumps(run.extraction_config, sort_keys=True, default=str),
+                    run.evidence_candidate_count,
+                    run.evidence_included_count,
+                    run.evidence_omitted_count,
+                    run.evidence_truncated_count,
+                    run.claims_extracted_count,
+                    run.claims_rejected_count,
+                    json.dumps(run.warnings),
+                    run.raw_output_sha256,
+                    run.raw_output_chars,
+                    run.raw_output_text,
+                    json.dumps(run.result, sort_keys=True) if run.result is not None else None,
+                    run.started_at,
+                    run.completed_at,
+                ),
+            )
+            _insert_claims(conn, case_id, claims, with_run_column=True)
+        return True
+    finally:
+        close_case_db(conn)
+
+
+def get_extraction_run(
+    case_id: str,
+    extraction_run_id: str,
+    data_dir: Optional[str | Path] = None,
+) -> Optional[ExtractionRun]:
+    """
+    Read one extraction run, scoped to case_id, over a read-only connection.
+    Returns None if the run does not exist, belongs to another case, or the case
+    database predates extraction-run provenance.
+    """
+    cases_dir = Path(data_dir) if data_dir else get_cases_dir()
+    db_path = get_case_db_path(cases_dir, case_id)
+    if not db_path.is_file():
+        return None
+    conn = open_case_db_readonly(db_path)
+    try:
+        if not case_supports_extraction_runs(conn):
+            return None
+        row = conn.execute(
+            "SELECT * FROM extraction_runs WHERE case_id = ? AND extraction_run_id = ?",
+            (case_id, extraction_run_id),
+        ).fetchone()
+        if not row:
+            return None
+        return ExtractionRun(
+            extractionRunId=row["extraction_run_id"],
+            caseId=row["case_id"],
+            investigationId=row["investigation_id"],
+            status=row["status"],
+            errorCategory=row["error_category"],
+            errorMessage=row["error_message"],
+            queryText=row["query_text"],
+            querySha256=row["query_sha256"],
+            retrievalMode=row["retrieval_mode"],
+            retrievalLimit=row["retrieval_limit"],
+            provider=row["provider"],
+            modelIdentifier=row["model_identifier"],
+            modelSha256=row["model_sha256"],
+            modelFileName=row["model_file_name"],
+            modelSizeBytes=row["model_size_bytes"],
+            runtimeVersion=row["runtime_version"],
+            extractionMethod=row["extraction_method"],
+            promptVersion=row["prompt_version"],
+            outputSchemaVersion=row["output_schema_version"],
+            extractionConfig=json.loads(row["extraction_config_json"] or "{}"),
+            evidenceCandidateCount=row["evidence_candidate_count"],
+            evidenceIncludedCount=row["evidence_included_count"],
+            evidenceOmittedCount=row["evidence_omitted_count"],
+            evidenceTruncatedCount=row["evidence_truncated_count"],
+            claimsExtractedCount=row["claims_extracted_count"],
+            claimsRejectedCount=row["claims_rejected_count"],
+            warnings=json.loads(row["warnings_json"] or "[]"),
+            rawOutputSha256=row["raw_output_sha256"],
+            rawOutputChars=row["raw_output_chars"],
+            rawOutputText=row["raw_output_text"],
+            result=json.loads(row["result_json"]) if row["result_json"] else None,
+            startedAt=row["started_at"],
+            completedAt=row["completed_at"],
+        )
     finally:
         close_case_db(conn)
 
@@ -391,6 +612,7 @@ def get_claim_by_id(
             evidenceReferences=refs,
             currentStatus=row["status"],
             createdAt=row["created_at"],
+            extractionRunId=row["extraction_run_id"] if "extraction_run_id" in row.keys() else None,
         )
     finally:
         close_case_db(conn)
@@ -539,6 +761,7 @@ def get_case_claims(
                     evidenceReferences=refs_by_claim.get(cid, []),
                     currentStatus=r["status"],
                     createdAt=r["created_at"],
+                    extractionRunId=r["extraction_run_id"] if "extraction_run_id" in r.keys() else None,
                 )
             )
 
