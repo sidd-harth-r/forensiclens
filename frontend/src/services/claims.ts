@@ -22,7 +22,16 @@ import type {
 
 export interface ClaimsServiceOptions {
   apiMode?: boolean;
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
+
+/**
+ * Dedicated timeout for LLM-based claim extraction (180,000ms = 3 minutes).
+ * Local CPU-based quantized Qwen inference across multiple micro-batches
+ * legitimately requires more time than standard database query endpoints.
+ */
+export const DEFAULT_EXTRACTION_TIMEOUT_MS = 180000;
 
 /**
  * Retrieve evidence and extract grounded atomic claims for a case.
@@ -52,7 +61,9 @@ export async function extractClaims(
 
   return await apiClient.post<ClaimExtractionResponse>(
     `/api/cases/${encodeURIComponent(caseId)}/claims/extract`,
-    payload
+    payload,
+    options?.signal,
+    options?.timeoutMs ?? DEFAULT_EXTRACTION_TIMEOUT_MS
   );
 }
 
@@ -105,7 +116,12 @@ export async function getCaseClaims(
   const queryString = queryParams.toString();
   const endpoint = `/api/cases/${encodeURIComponent(caseId)}/claims${queryString ? `?${queryString}` : ""}`;
 
-  return await apiClient.get<ClaimListResponse>(endpoint);
+  return await apiClient.get<ClaimListResponse>(
+    endpoint,
+    undefined,
+    options?.signal,
+    options?.timeoutMs
+  );
 }
 
 /**
@@ -126,7 +142,9 @@ export async function verifyClaim(
 
   return await apiClient.post<ClaimVerificationResult>(
     `/api/cases/${encodeURIComponent(caseId)}/claims/${encodeURIComponent(claimId)}/verify`,
-    {}
+    {},
+    options?.signal,
+    options?.timeoutMs
   );
 }
 
@@ -145,6 +163,9 @@ export async function getClaimHistory(
   }
 
   return await apiClient.get<ClaimVerificationResult[]>(
-    `/api/cases/${encodeURIComponent(caseId)}/claims/${encodeURIComponent(claimId)}/history`
+    `/api/cases/${encodeURIComponent(caseId)}/claims/${encodeURIComponent(claimId)}/history`,
+    undefined,
+    options?.signal,
+    options?.timeoutMs
   );
 }

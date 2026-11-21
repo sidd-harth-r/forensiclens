@@ -529,4 +529,39 @@ describe("API Client & Services Tests", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  test("apiClient.get immediately aborts when caller signal is already aborted", async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalled = false;
+    try {
+      globalThis.fetch = async (_url, init) => {
+        fetchCalled = true;
+        if (init?.signal?.aborted) {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ items: [] }),
+        };
+      };
+
+      const controller = new AbortController();
+      controller.abort();
+
+      const { apiClient } = await import("../src/services/apiClient.ts");
+      await assert.rejects(
+        async () => {
+          await apiClient.get("/api/cases", undefined, controller.signal);
+        },
+        (err) => {
+          assert.ok(err instanceof Error);
+          return true;
+        }
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -180,6 +180,75 @@ describe("Forensic Claim Verification Service Tests", () => {
     }
   });
 
+  test("extractClaims uses dedicated 180000ms (3 min) timeout by default", async () => {
+    const { DEFAULT_EXTRACTION_TIMEOUT_MS, extractClaims } = await import("../src/services/claims.ts");
+    assert.equal(DEFAULT_EXTRACTION_TIMEOUT_MS, 180000);
+
+    const { apiClient } = await import("../src/services/apiClient.ts");
+    const originalPost = apiClient.post;
+    let capturedTimeout = null;
+
+    try {
+      apiClient.post = async (_path, _body, _signal, timeoutMs) => {
+        capturedTimeout = timeoutMs;
+        return {
+          caseId: "CASE-01",
+          query: "test",
+          extractedClaims: [],
+          evidenceRetrievedCount: 0,
+          extractionMethod: "LLM_ASSISTED",
+          modelIdentifier: "qwen2.5",
+          warnings: [],
+          omittedEvidenceCount: 0,
+          truncatedEvidenceCount: 0,
+        };
+      };
+
+      await extractClaims("CASE-01", { query: "test" }, { apiMode: true });
+      assert.equal(capturedTimeout, 180000, "extractClaims must pass 180000ms dedicated timeout");
+    } finally {
+      apiClient.post = originalPost;
+    }
+  });
+
+  test("extractClaims preserves caller signal and allows custom timeout override", async () => {
+    const { extractClaims } = await import("../src/services/claims.ts");
+    const { apiClient } = await import("../src/services/apiClient.ts");
+    const originalPost = apiClient.post;
+    let capturedSignal = null;
+    let capturedTimeout = null;
+
+    const callerController = new AbortController();
+
+    try {
+      apiClient.post = async (_path, _body, signal, timeoutMs) => {
+        capturedSignal = signal;
+        capturedTimeout = timeoutMs;
+        return {
+          caseId: "CASE-01",
+          query: "test",
+          extractedClaims: [],
+          evidenceRetrievedCount: 0,
+          extractionMethod: "LLM_ASSISTED",
+          modelIdentifier: "qwen2.5",
+          warnings: [],
+          omittedEvidenceCount: 0,
+          truncatedEvidenceCount: 0,
+        };
+      };
+
+      await extractClaims(
+        "CASE-01",
+        { query: "test" },
+        { apiMode: true, signal: callerController.signal, timeoutMs: 240000 }
+      );
+      assert.equal(capturedSignal, callerController.signal);
+      assert.equal(capturedTimeout, 240000);
+    } finally {
+      apiClient.post = originalPost;
+    }
+  });
+
   // -------------------------------------------------------------------------
   // 2. getCaseClaims
   // -------------------------------------------------------------------------

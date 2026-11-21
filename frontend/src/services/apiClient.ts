@@ -96,7 +96,9 @@ export const apiClient = {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const onAbort = () => controller.abort();
-    if (signal) {
+    if (signal?.aborted) {
+      controller.abort();
+    } else if (signal) {
       signal.addEventListener("abort", onAbort);
     }
 
@@ -128,7 +130,9 @@ export const apiClient = {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const onAbort = () => controller.abort();
-    if (signal) {
+    if (signal?.aborted) {
+      controller.abort();
+    } else if (signal) {
       signal.addEventListener("abort", onAbort);
     }
 
@@ -162,7 +166,9 @@ export const apiClient = {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const onAbort = () => controller.abort();
-    if (signal) {
+    if (signal?.aborted) {
+      controller.abort();
+    } else if (signal) {
       signal.addEventListener("abort", onAbort);
     }
 
