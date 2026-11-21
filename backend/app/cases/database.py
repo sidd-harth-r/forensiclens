@@ -884,55 +884,14 @@ def initialize_legal_kb(db_path: str | Path) -> sqlite3.Connection:
     any case. It stores curated Indian legal provisions and their
     elements as defined in DATABASE.md section 5.
 
+    Delegates to app.legal.schema.initialize_legal_kb.
+
     Args:
         db_path: Path for the legal KB database file.
 
     Returns:
         An open sqlite3.Connection.
     """
-    db_path = Path(db_path)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
+    from app.legal.schema import initialize_legal_kb as _init_legal_kb
 
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute(f"PRAGMA busy_timeout = {DEFAULT_BUSY_TIMEOUT_MS}")
-
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS legal_provisions (
-            legal_id        TEXT NOT NULL PRIMARY KEY,
-            act             TEXT NOT NULL,
-            section         TEXT NOT NULL,
-            title           TEXT,
-            text            TEXT NOT NULL,
-            status          TEXT NOT NULL CHECK (status IN (
-                                'IN_FORCE', 'REPEALED', 'STRUCK_DOWN', 'SUPERSEDED')),
-            effective_from  TEXT,
-            effective_to    TEXT,
-            version         TEXT NOT NULL,
-            source_uri      TEXT NOT NULL,
-            source_hash     TEXT NOT NULL,
-            created_at      TEXT NOT NULL
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_legal_act_section
-            ON legal_provisions (act, section);
-
-        CREATE INDEX IF NOT EXISTS idx_legal_status_dates
-            ON legal_provisions (status, effective_from, effective_to);
-
-        CREATE TABLE IF NOT EXISTS legal_elements (
-            legal_element_id        TEXT    NOT NULL PRIMARY KEY,
-            legal_id                TEXT    NOT NULL REFERENCES legal_provisions (legal_id),
-            element_key             TEXT    NOT NULL,
-            description             TEXT    NOT NULL,
-            requires_human_judgment INTEGER NOT NULL CHECK (requires_human_judgment IN (0, 1)),
-            ordinal                 INTEGER NOT NULL
-        );
-
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_legal_elements_key
-            ON legal_elements (legal_id, element_key);
-    """)
-
-    conn.commit()
-    return conn
+    return _init_legal_kb(db_path)
