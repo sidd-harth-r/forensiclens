@@ -39,7 +39,9 @@ from app.legal.models import (
     LegalRetrievalRequest,
     LegalRetrievalResponse,
     ProceedingType,
+    TemporalAssessment,
     TemporalAssessmentStatus,
+    parse_iso_date,
 )
 from app.legal.schema import get_legal_kb_connection
 from app.legal.vector_store import (
@@ -188,12 +190,278 @@ def sanitize_legal_fts_query(query: str, default_operator: str = "OR") -> str:
     return f" {default_operator} ".join(tokens)
 
 
+TRANSITION_DATE = datetime(2024, 7, 1).date()
+
+
+def assess_temporal_details(
+    status: str,
+    effective_from: Optional[str] = None,
+    effective_to: Optional[str] = None,
+    conduct_date: Optional[str] = None,
+    proceeding_date: Optional[str] = None,
+    proceeding_institution_date: Optional[str] = None,
+    pending_at_commencement: Optional[bool] = None,
+    proceeding_type: Optional[ProceedingType | str] = None,
+    evidentiary_context: Optional[EvidentiaryContext | str] = None,
+    legal_id: Optional[str] = None,
+    superseded_by_legal_id: Optional[str] = None,
+) -> TemporalAssessment:
+    """
+    Assess deterministic statutory chronology and version applicability for a provision.
+
+    Guarantees:
+    - Never determines legal guilt, criminal liability, or final evidence admissibility.
+    - Deterministic, explainable status based strictly on verified statutory metadata.
+    - Missing proceeding dates produce a human-review state rather than invented chronology;
+      conduct_date is strictly NOT substituted for proceeding_date.
+    - Evaluates historical judicial invalidation (STRUCK_DOWN) against the proceeding reference date.
+    - Evaluates BNSS Section 531(2)(a) transitional status based strictly on explicit
+      pending_at_commencement verification; pending status is NEVER inferred from conduct_date
+      or proceeding_institution_date alone.
+    - Validates calendar dates strictly; rejects impossible dates (e.g. leap year violations).
+    - evidentiary_context (e.g. PRIMARY_DEVICE, EXTRACTED_IMAGE, SERVER_LOG) is retained as
+      investigatory metadata for evidence provenance and auditing; it does not independently
+      alter statutory chronology or substitute for statutory commencement/repeal dates.
+    """
+    # 1. Validate and parse dates using strict ISO calendar validation
+    eff_from_d = parse_iso_date(effective_from, "effective_from")
+    eff_to_d = parse_iso_date(effective_to, "effective_to")
+    proc_d = parse_iso_date(proceeding_date, "proceeding_date")
+    cond_d = parse_iso_date(conduct_date, "conduct_date")
+    inst_d = parse_iso_date(proceeding_institution_date, "proceeding_institution_date")
+
+    norm_status = (status or "").strip().upper()
+
+    # Handle string proceeding_type / evidentiary_context
+    proc_type_val = (
+        proceeding_type.value
+        if hasattr(proceeding_type, "value")
+        else (str(proceeding_type).upper() if proceeding_type else None)
+    )
+
+    # 2. Strict missing proceeding date check:
+    # Missing proceeding_date must result in HUMAN_REVIEW_REQUIRED.
+    # conduct_date is not a substitute. Historical metadata is preserved descriptively.
+    if proc_d is None:
+        notes: list[str] = []
+        if norm_status == "STRUCK_DOWN":
+            notes.append("Provision is recorded in statutory corpus metadata as judicially invalidated.")
+        elif norm_status in ("SUPERSEDED", "REPEALED"):
+            rep_info = f" by {superseded_by_legal_id}" if superseded_by_legal_id else ""
+            notes.append(f"Provision is recorded in statutory corpus metadata as superseded{rep_info} (effective_to: {effective_to or 'unspecified'}).")
+
+        extra_note = f" {' '.join(notes)}" if notes else ""
+        return TemporalAssessment(
+            status=TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED,
+            explanation=(
+                f"Missing proceeding date; statutory chronology cannot be determined deterministically "
+                f"without an authoritative proceeding reference date.{extra_note}"
+            ),
+            unresolved_facts=["Missing proceeding_date: requires investigator or legal counsel reference date specification."],
+        )
+
+    # 3. Missing commencement date on in-force provision:
+    if norm_status == "IN_FORCE" and eff_from_d is None:
+        return TemporalAssessment(
+            status=TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED,
+            explanation=(
+                f"Provision '{legal_id or 'unknown'}' lacks verified statutory commencement "
+                "date in knowledge base metadata; temporal status cannot be determined deterministically."
+            ),
+            unresolved_facts=["Missing effective_from date in statutory corpus metadata."],
+        )
+
+    # 4. Provision not yet commenced on proceeding date:
+    if eff_from_d and proc_d < eff_from_d:
+        return TemporalAssessment(
+            status=TemporalAssessmentStatus.NOT_COMMENCED_ON_DATE,
+            explanation=f"Provision had not commenced on proceeding date {proceeding_date} (commenced on {effective_from}).",
+            unresolved_facts=[],
+        )
+
+    # 5. Judicially invalidated provision (STRUCK_DOWN):
+    # Evaluated against the supplied proceeding date.
+    if norm_status == "STRUCK_DOWN":
+        if eff_to_d and proc_d >= eff_to_d:
+            return TemporalAssessment(
+                status=TemporalAssessmentStatus.HISTORICAL_STRUCK_DOWN,
+                explanation=(
+                    f"Provision was judicially invalidated by the Supreme Court of India (two-judge bench) in "
+                    f"Shreya Singhal v. Union of India (2015) 5 SCC 1 on {effective_to} prior to proceeding date {proceeding_date}; "
+                    "unenforceable as substantive criminal law."
+                ),
+                unresolved_facts=["Judicially invalidated; substantive criminal charges under this provision are barred under Indian constitutional law."],
+            )
+        elif eff_to_d and proc_d < eff_to_d:
+            # Proceeding date is prior to judicial invalidation
+            return TemporalAssessment(
+                status=TemporalAssessmentStatus.CURRENT_IN_FORCE,
+                explanation=(
+                    f"Provision was in force on proceeding date {proceeding_date} "
+                    f"(commenced on {effective_from}; subsequently judicially invalidated on {effective_to})."
+                ),
+                unresolved_facts=[],
+            )
+        else:
+            return TemporalAssessment(
+                status=TemporalAssessmentStatus.HISTORICAL_STRUCK_DOWN,
+                explanation="Provision is recorded as judicially invalidated in statutory corpus metadata.",
+                unresolved_facts=["Judicially invalidated; invalidation date unspecified in metadata."],
+            )
+
+    # 6. Unresolved transitional conditions (ULQ-001: Electronic records transition across July 1, 2024):
+    is_evidentiary_transition_provision = (
+        legal_id in ("LEG-IEA-SEC-65B", "LEG-BSA-SEC-63")
+        or (eff_to_d and eff_to_d == datetime(2024, 6, 30).date() and superseded_by_legal_id == "LEG-BSA-SEC-63")
+        or (eff_from_d and eff_from_d == TRANSITION_DATE and legal_id == "LEG-BSA-SEC-63")
+    )
+    if is_evidentiary_transition_provision and cond_d and cond_d < TRANSITION_DATE and proc_d >= TRANSITION_DATE:
+        return TemporalAssessment(
+            status=TemporalAssessmentStatus.UNRESOLVED_TRANSITIONAL,
+            explanation=(
+                f"Transitional interplay between Indian Evidence Act, 1872 (s. 65B) and "
+                f"Bharatiya Sakshya Adhiniyam, 2023 (s. 63) for pre-July 2024 electronic records "
+                f"(conduct date: {conduct_date}) presented in post-July 2024 proceedings "
+                f"(proceeding date: {proceeding_date}). Admissibility certificate requirements are subject "
+                "to unresolved judicial interpretation under BSA Section 170. See ULQ-001."
+            ),
+            unresolved_facts=[
+                "Transitional certificate admissibility (IEA s. 65B vs BSA s. 63) for pre-commencement "
+                "electronic records is subject to divergent High Court rulings under BSA Section 170 savings."
+            ],
+        )
+
+    # 7. Procedural/investigation transitional scope (ULQ-002: BNSS Section 531(2)(a)):
+    # The BNSS Section 531(2)(a) transition saves proceedings pending immediately before 1 July 2024.
+    # Pending status is NEVER inferred from conduct_date or proceeding_institution_date.
+    # It requires explicit pending_at_commencement verification (True / False / None).
+    if (proc_type_val in ("INVESTIGATION", "TRIAL", "INQUIRY") or inst_d is not None or pending_at_commencement is not None) and norm_status in ("SUPERSEDED", "REPEALED"):
+        if proc_d >= TRANSITION_DATE:
+            # Check 1: Missing institution date where required
+            if inst_d is None:
+                return TemporalAssessment(
+                    status=TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED,
+                    explanation=(
+                        f"Missing proceeding_institution_date for procedural provision across the July 1, 2024 transition. "
+                        "Whether BNSS Section 531(2)(a) pending-proceeding savings applies requires an authoritative institution date; "
+                        "human review required."
+                    ),
+                    unresolved_facts=[
+                        "Missing proceeding_institution_date: verification of proceeding institution date required for BNSS Section 531(2)(a) assessment."
+                    ],
+                )
+
+            # Check 2: Institution on or after 2024-07-01 (cannot have been pending immediately before commencement)
+            if inst_d >= TRANSITION_DATE:
+                rep_info = f" by {superseded_by_legal_id}" if superseded_by_legal_id else ""
+                return TemporalAssessment(
+                    status=TemporalAssessmentStatus.HISTORICAL_SUPERSEDED,
+                    explanation=(
+                        f"Proceeding instituted on {proceeding_institution_date} (on/after July 1, 2024); "
+                        f"provision was superseded on {effective_to or '2024-06-30'}{rep_info} and pending-proceeding savings "
+                        "under BNSS Section 531(2)(a) does not apply."
+                    ),
+                    unresolved_facts=(
+                        [f"Directional supersession: see replacing provision {superseded_by_legal_id}."]
+                        if superseded_by_legal_id
+                        else []
+                    ),
+                )
+
+            # Check 3: Institution before 2024-07-01 (inst_d < TRANSITION_DATE)
+            if pending_at_commencement is True:
+                # Verified pending immediately before commencement
+                proc_str = proc_type_val.lower() if proc_type_val else "proceeding"
+                return TemporalAssessment(
+                    status=TemporalAssessmentStatus.UNRESOLVED_TRANSITIONAL,
+                    explanation=(
+                        f"Proceeding instituted on {proceeding_institution_date} (prior to July 1, 2024) is verified pending "
+                        "immediately before commencement. Continuation across transition invokes procedural savings under "
+                        "BNSS Section 531(2)(a). Subject to pending judicial determination; system does not decide "
+                        "which criminal procedure applies. See ULQ-002."
+                    ),
+                    unresolved_facts=[
+                        f"Procedural scope of {proc_str} verified pending at commencement is subject to BNSS Section 531(2)(a) transitional interpretation."
+                    ],
+                )
+            elif pending_at_commencement is False:
+                # Verified not pending immediately before commencement (e.g. concluded prior to commencement)
+                rep_info = f" by {superseded_by_legal_id}" if superseded_by_legal_id else ""
+                return TemporalAssessment(
+                    status=TemporalAssessmentStatus.HISTORICAL_SUPERSEDED,
+                    explanation=(
+                        f"Proceeding instituted on {proceeding_institution_date} was verified not pending immediately "
+                        "before July 1, 2024 (e.g. concluded prior to commencement); pending-proceeding savings under "
+                        f"BNSS Section 531(2)(a) does not apply. Provision was superseded on {effective_to or '2024-06-30'}{rep_info}."
+                    ),
+                    unresolved_facts=(
+                        [f"Directional supersession: see replacing provision {superseded_by_legal_id}."]
+                        if superseded_by_legal_id
+                        else []
+                    ),
+                )
+            else:
+                # Unknown / unverified pending status (pending_at_commencement is None)
+                proc_str = proc_type_val.lower() if proc_type_val else "proceeding"
+                return TemporalAssessment(
+                    status=TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED,
+                    explanation=(
+                        f"Proceeding instituted on {proceeding_institution_date} (prior to July 1, 2024), but pending status "
+                        "immediately before commencement is unverified. A proceeding instituted earlier may already have concluded; "
+                        "whether BNSS Section 531(2)(a) savings applies requires verification of whether it remained pending on June 30, 2024; "
+                        "human review required."
+                    ),
+                    unresolved_facts=[
+                        "Unverified pending_at_commencement: factual verification required whether proceeding remained active immediately before July 1, 2024 under BNSS Section 531(2)(a)."
+                    ],
+                )
+
+    # 8. Historical superseded provision (proceeding date is after effective_to)
+    if (eff_to_d and proc_d > eff_to_d) or (eff_to_d is None and norm_status in ("SUPERSEDED", "REPEALED")):
+        superseded_info = f" by {superseded_by_legal_id}" if superseded_by_legal_id else ""
+        return TemporalAssessment(
+            status=TemporalAssessmentStatus.HISTORICAL_SUPERSEDED,
+            explanation=(
+                f"Provision was superseded on {effective_to}{superseded_info} prior to proceeding date {proceeding_date}."
+                if effective_to
+                else f"Provision has been superseded or repealed{superseded_info} prior to proceeding date {proceeding_date}."
+            ),
+            unresolved_facts=(
+                [f"Directional supersession: see replacing provision {superseded_by_legal_id}."]
+                if superseded_by_legal_id
+                else []
+            ),
+        )
+
+    # 9. Provision in force on proceeding date (including provisions later superseded after proceeding date)
+    if eff_from_d and proc_d >= eff_from_d and (eff_to_d is None or proc_d <= eff_to_d):
+        superseded_info = f"; subsequently superseded by {superseded_by_legal_id} on {effective_to}" if (superseded_by_legal_id and effective_to) else ""
+        return TemporalAssessment(
+            status=TemporalAssessmentStatus.CURRENT_IN_FORCE,
+            explanation=f"Provision is in force on proceeding date {proceeding_date} (commenced on {effective_from}{superseded_info}).",
+            unresolved_facts=[],
+        )
+
+    # 10. Human review fallback
+    return TemporalAssessment(
+        status=TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED,
+        explanation="Chronological applicability cannot be deterministically verified against available metadata; human review required.",
+        unresolved_facts=["Ambiguous date alignment or statutory status requires investigator / legal counsel assessment."],
+    )
+
+
 def assess_temporal_status(
     status: str,
     effective_from: Optional[str] = None,
     effective_to: Optional[str] = None,
     conduct_date: Optional[str] = None,
     proceeding_date: Optional[str] = None,
+    proceeding_institution_date: Optional[str] = None,
+    pending_at_commencement: Optional[bool] = None,
+    proceeding_type: Optional[ProceedingType | str] = None,
+    evidentiary_context: Optional[EvidentiaryContext | str] = None,
+    legal_id: Optional[str] = None,
+    superseded_by_legal_id: Optional[str] = None,
 ) -> TemporalAssessmentStatus:
     """
     Assess chronological retrieval status for a statutory provision.
@@ -201,26 +469,20 @@ def assess_temporal_status(
     NOTE: This is a factual statutory chronology assessment; it strictly does
     NOT determine legal guilt or judicial applicability.
     """
-    if status == "STRUCK_DOWN":
-        return TemporalAssessmentStatus.HISTORICAL_STRUCK_DOWN
-    if status in ("SUPERSEDED", "REPEALED"):
-        return TemporalAssessmentStatus.HISTORICAL_SUPERSEDED
-
-    # For currently in-force provisions:
-    if status == "IN_FORCE":
-        if not conduct_date and not proceeding_date:
-            return TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED
-
-        ref_date = conduct_date or proceeding_date
-        if ref_date and effective_from and ref_date < effective_from:
-            return TemporalAssessmentStatus.NOT_COMMENCED_ON_DATE
-
-        if ref_date and effective_to and ref_date > effective_to:
-            return TemporalAssessmentStatus.HISTORICAL_SUPERSEDED
-
-        return TemporalAssessmentStatus.CURRENT_IN_FORCE
-
-    return TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED
+    detail = assess_temporal_details(
+        status=status,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        conduct_date=conduct_date,
+        proceeding_date=proceeding_date,
+        proceeding_institution_date=proceeding_institution_date,
+        pending_at_commencement=pending_at_commencement,
+        proceeding_type=proceeding_type,
+        evidentiary_context=evidentiary_context,
+        legal_id=legal_id,
+        superseded_by_legal_id=superseded_by_legal_id,
+    )
+    return detail.status
 
 
 # ---------------------------------------------------------------------------
@@ -396,6 +658,12 @@ class LegalRetrievalService:
         section: str,
         matched_alias: str,
         conn: Optional[sqlite3.Connection] = None,
+        conduct_date: Optional[str] = None,
+        proceeding_date: Optional[str] = None,
+        proceeding_institution_date: Optional[str] = None,
+        pending_at_commencement: Optional[bool] = None,
+        proceeding_type: Optional[ProceedingType | str] = None,
+        evidentiary_context: Optional[EvidentiaryContext | str] = None,
     ) -> List[ExactCitationMatchResult]:
         """
         Execute deterministic, parameterized SQL lookup for an exact citation.
@@ -424,9 +692,38 @@ class LegalRetrievalService:
 
             matches: list[ExactCitationMatchResult] = []
             for r in rows:
+                legal_id = r["legal_id"]
+                judicial_status = "STRUCK_DOWN" if r["status"] == "STRUCK_DOWN" else "VALID"
+                judicial_note = None
+                if legal_id == "LEG-ITACT-SEC-66A" or r["status"] == "STRUCK_DOWN":
+                    judicial_note = (
+                        "Judicially invalidated by Supreme Court in Shreya Singhal v. Union of India "
+                        "(2015) 5 SCC 1 on 2015-03-24."
+                    )
+
+                savings_note = None
+                if legal_id == "LEG-IEA-SEC-65B":
+                    savings_note = "Subject to transitional savings under BSA Section 170. See ULQ-001."
+                elif legal_id == "LEG-BSA-SEC-63":
+                    savings_note = "Transitional certificate requirements subject to judicial interpretation. See ULQ-001."
+
+                temporal_detail = assess_temporal_details(
+                    status=r["status"],
+                    effective_from=r["effective_from"],
+                    effective_to=r["effective_to"],
+                    conduct_date=conduct_date,
+                    proceeding_date=proceeding_date,
+                    proceeding_institution_date=proceeding_institution_date,
+                    pending_at_commencement=pending_at_commencement,
+                    proceeding_type=proceeding_type,
+                    evidentiary_context=evidentiary_context,
+                    legal_id=legal_id,
+                    superseded_by_legal_id=r["superseded_by_legal_id"],
+                )
+
                 matches.append(
                     ExactCitationMatchResult(
-                        legal_id=r["legal_id"],
+                        legal_id=legal_id,
                         act_name=r["act"],
                         section_number=r["section"],
                         matched_alias=matched_alias,
@@ -436,9 +733,17 @@ class LegalRetrievalService:
                         classification=r["classification"] or "SUBSTANTIVE",
                         effective_from=r["effective_from"],
                         effective_to=r["effective_to"],
+                        statutory_version=r["statutory_version"] or "1.0",
                         source_uri=r["source_uri"],
                         source_hash=r["source_hash"],
                         retrieval_method="EXACT_CITATION",
+                        temporal_assessment=temporal_detail.status,
+                        temporal_explanation=temporal_detail.explanation,
+                        unresolved_facts=temporal_detail.unresolved_facts,
+                        judicial_status=judicial_status,
+                        judicial_invalidation_note=judicial_note,
+                        savings_provisions_note=savings_note,
+                        superseded_by_legal_id=r["superseded_by_legal_id"],
                     )
                 )
             return matches
@@ -453,6 +758,10 @@ class LegalRetrievalService:
         conn: Optional[sqlite3.Connection] = None,
         conduct_date: Optional[str] = None,
         proceeding_date: Optional[str] = None,
+        proceeding_institution_date: Optional[str] = None,
+        pending_at_commencement: Optional[bool] = None,
+        proceeding_type: Optional[ProceedingType | str] = None,
+        evidentiary_context: Optional[EvidentiaryContext | str] = None,
     ) -> List[LegalCandidateResult]:
         """
         Execute FTS5 lexical discovery across legal_provisions_fts.
@@ -541,12 +850,18 @@ class LegalRetrievalService:
                     for er in elem_rows
                 ]
 
-                temporal_status = assess_temporal_status(
+                temporal_detail = assess_temporal_details(
                     status=r["status"],
                     effective_from=r["effective_from"],
                     effective_to=r["effective_to"],
                     conduct_date=conduct_date,
                     proceeding_date=proceeding_date,
+                    proceeding_institution_date=proceeding_institution_date,
+                    pending_at_commencement=pending_at_commencement,
+                    proceeding_type=proceeding_type,
+                    evidentiary_context=evidentiary_context,
+                    legal_id=legal_id,
+                    superseded_by_legal_id=r["superseded_by_legal_id"],
                 )
 
                 judicial_status = "STRUCK_DOWN" if r["status"] == "STRUCK_DOWN" else "VALID"
@@ -577,7 +892,9 @@ class LegalRetrievalService:
                     applicable_version=r["statutory_version"] or "1.0",
                     effective_from=r["effective_from"],
                     effective_to=r["effective_to"],
-                    temporal_assessment=temporal_status,
+                    temporal_assessment=temporal_detail.status,
+                    temporal_explanation=temporal_detail.explanation,
+                    unresolved_facts=temporal_detail.unresolved_facts,
                     judicial_status=judicial_status,
                     judicial_invalidation_note=judicial_note,
                     savings_provisions_note=savings_note,
@@ -612,6 +929,10 @@ class LegalRetrievalService:
         conn: Optional[sqlite3.Connection] = None,
         conduct_date: Optional[str] = None,
         proceeding_date: Optional[str] = None,
+        proceeding_institution_date: Optional[str] = None,
+        pending_at_commencement: Optional[bool] = None,
+        proceeding_type: Optional[ProceedingType | str] = None,
+        evidentiary_context: Optional[EvidentiaryContext | str] = None,
     ) -> List[LegalCandidateResult]:
         """
         Execute dense semantic vector discovery using global legal ChromaDB.
@@ -673,12 +994,18 @@ class LegalRetrievalService:
                     for er in elem_rows
                 ]
 
-                temporal_status = assess_temporal_status(
+                temporal_detail = assess_temporal_details(
                     status=row["status"],
                     effective_from=row["effective_from"],
                     effective_to=row["effective_to"],
                     conduct_date=conduct_date,
                     proceeding_date=proceeding_date,
+                    proceeding_institution_date=proceeding_institution_date,
+                    pending_at_commencement=pending_at_commencement,
+                    proceeding_type=proceeding_type,
+                    evidentiary_context=evidentiary_context,
+                    legal_id=legal_id,
+                    superseded_by_legal_id=row["superseded_by_legal_id"],
                 )
 
                 judicial_status = "STRUCK_DOWN" if row["status"] == "STRUCK_DOWN" else "VALID"
@@ -707,7 +1034,9 @@ class LegalRetrievalService:
                     applicable_version=row["statutory_version"] or "1.0",
                     effective_from=row["effective_from"],
                     effective_to=row["effective_to"],
-                    temporal_assessment=temporal_status,
+                    temporal_assessment=temporal_detail.status,
+                    temporal_explanation=temporal_detail.explanation,
+                    unresolved_facts=temporal_detail.unresolved_facts,
                     judicial_status=judicial_status,
                     judicial_invalidation_note=judicial_note,
                     savings_provisions_note=savings_note,
@@ -940,6 +1269,12 @@ class LegalRetrievalService:
                     section=matched_sec,
                     matched_alias=alias,
                     conn=conn,
+                    conduct_date=request.conduct_date,
+                    proceeding_date=request.proceeding_date,
+                    proceeding_institution_date=request.proceeding_institution_date,
+                    pending_at_commencement=request.pending_at_commencement,
+                    proceeding_type=request.proceeding_type,
+                    evidentiary_context=request.evidentiary_context,
                 )
                 if not exact_matches:
                     citation_meta.is_exact_match = False
@@ -954,6 +1289,10 @@ class LegalRetrievalService:
                 conn=conn,
                 conduct_date=request.conduct_date,
                 proceeding_date=request.proceeding_date,
+                proceeding_institution_date=request.proceeding_institution_date,
+                pending_at_commencement=request.pending_at_commencement,
+                proceeding_type=request.proceeding_type,
+                evidentiary_context=request.evidentiary_context,
             )
 
             # 3B. Semantic Vector Retrieval
@@ -969,6 +1308,10 @@ class LegalRetrievalService:
                     conn=conn,
                     conduct_date=request.conduct_date,
                     proceeding_date=request.proceeding_date,
+                    proceeding_institution_date=request.proceeding_institution_date,
+                    pending_at_commencement=request.pending_at_commencement,
+                    proceeding_type=request.proceeding_type,
+                    evidentiary_context=request.evidentiary_context,
                 )
                 semantic_retrieval_executed = True
             except (LegalIndexError, ModelNotReadyError) as idx_err:
@@ -1072,6 +1415,8 @@ class LegalRetrievalService:
                 raw_query=raw_query,
                 conduct_date=request.conduct_date,
                 proceeding_date=request.proceeding_date,
+                proceeding_institution_date=request.proceeding_institution_date,
+                pending_at_commencement=request.pending_at_commencement,
                 proceeding_type=request.proceeding_type,
                 evidentiary_context=request.evidentiary_context,
                 citation_match=citation_meta,

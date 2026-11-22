@@ -45,6 +45,7 @@ The Indian Legal Provision Mapping Subsystem correlates forensic indicators with
 - [B4.3.4.1 Legal Retrieval Foundations Report](implementation/B4341_LEGAL_RETRIEVAL_FOUNDATIONS_REPORT.md): Relational legal knowledge base (`legal_kb.db`), idempotent corpus importer, standalone FTS5 virtual table, transactional synchronization, and CTE set-difference parity checks.
 - [B4.3.4.2 Lexical & Exact Citation Retrieval Report](implementation/B4342_LEXICAL_EXACT_RETRIEVAL_REPORT.md): Deterministic parameterized SQL citation resolution, alias normalization, FTS5 lexical queries, temporal chronology assessment, and structural separation of exact matches from discovery candidates.
 - [B4.3.4.3 Hybrid Legal Retrieval Engine Report](implementation/B4343_HYBRID_RETRIEVAL_IMPLEMENTATION_REPORT.md): Offline global ChromaDB vector store, closed-set indexing of curated provisions, cosine similarity semantics, RRF candidate fusion, and cross-encoder reranking.
+- [B4.3.4.4 Temporal & Version Gating Implementation Report](implementation/B4344_TEMPORAL_VERSION_GATING_IMPLEMENTATION_REPORT.md): Deterministic statutory chronology assessment, six-state temporal classification, transitional boundary handling (ULQ-001/ULQ-002), exact date boundaries, and factual explanation reporting.
 
 ### Engineering & Hardening Notes
 

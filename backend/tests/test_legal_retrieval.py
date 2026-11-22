@@ -510,18 +510,20 @@ class TestProceduralContextAndTemporalStatus:
         assert any("ULQ-001" in q for q in resp.unresolved_legal_questions)
 
     def test_temporal_status_pre_commencement(self, retrieval_service):
-        """Conduct date prior to 2024-07-01 marks BSA provisions as NOT_COMMENCED_ON_DATE."""
+        """Proceeding date prior to 2024-07-01 marks BSA provisions as NOT_COMMENCED_ON_DATE."""
         status = assess_temporal_status(
             status="IN_FORCE",
             effective_from="2024-07-01",
             effective_to=None,
             conduct_date="2024-03-15",
-            proceeding_date=None,
+            proceeding_date="2024-03-15",
         )
         assert status == TemporalAssessmentStatus.NOT_COMMENCED_ON_DATE
 
     def test_temporal_status_struck_down_and_superseded(self):
-        """Struck-down and superseded provisions reflect historical statuses."""
-        assert assess_temporal_status("STRUCK_DOWN") == TemporalAssessmentStatus.HISTORICAL_STRUCK_DOWN
-        assert assess_temporal_status("SUPERSEDED") == TemporalAssessmentStatus.HISTORICAL_SUPERSEDED
+        """Struck-down and superseded provisions reflect historical statuses when proceeding date provided."""
+        assert assess_temporal_status("STRUCK_DOWN", effective_to="2015-03-24", proceeding_date="2024-08-15") == TemporalAssessmentStatus.HISTORICAL_STRUCK_DOWN
+        assert assess_temporal_status("SUPERSEDED", effective_to="2024-06-30", proceeding_date="2024-08-15") == TemporalAssessmentStatus.HISTORICAL_SUPERSEDED
         assert assess_temporal_status("IN_FORCE", conduct_date=None, proceeding_date=None) == TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED
+        assert assess_temporal_status("STRUCK_DOWN", proceeding_date=None) == TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED
+        assert assess_temporal_status("SUPERSEDED", proceeding_date=None) == TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED

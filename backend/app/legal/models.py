@@ -7,6 +7,7 @@ source documents, statutory provisions, elements, and importer reports.
 
 from __future__ import annotations
 
+import datetime
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
@@ -173,6 +174,13 @@ class TemporalAssessmentStatus(str, Enum):
     HUMAN_REVIEW_REQUIRED = "HUMAN_REVIEW_REQUIRED"
 
 
+class TemporalAssessment(BaseModel):
+    """Deterministic statutory chronology assessment and transparency explanation."""
+    status: TemporalAssessmentStatus
+    explanation: str
+    unresolved_facts: List[str] = Field(default_factory=list)
+
+
 class LegalElementResult(BaseModel):
     """Decomposed statutory element formatted for retrieval output."""
     element_key: str
@@ -195,9 +203,19 @@ class ExactCitationMatchResult(BaseModel):
     classification: str
     effective_from: Optional[str] = None
     effective_to: Optional[str] = None
+    statutory_version: str = "1.0"
     source_uri: str
     source_hash: str
     retrieval_method: str = "EXACT_CITATION"
+
+    # Chronological assessment & versioning (Factual metadata; NOT judicial determination)
+    temporal_assessment: Optional[TemporalAssessmentStatus] = None
+    temporal_explanation: Optional[str] = None
+    unresolved_facts: List[str] = Field(default_factory=list)
+    judicial_status: str = "VALID"
+    judicial_invalidation_note: Optional[str] = None
+    savings_provisions_note: Optional[str] = None
+    superseded_by_legal_id: Optional[str] = None
 
 
 class CitationMatchMetadata(BaseModel):
@@ -226,6 +244,8 @@ class LegalCandidateResult(BaseModel):
 
     # Chronological assessment (Factual metadata; NOT judicial determination)
     temporal_assessment: TemporalAssessmentStatus
+    temporal_explanation: Optional[str] = None
+    unresolved_facts: List[str] = Field(default_factory=list)
     judicial_status: str = "VALID"
     judicial_invalidation_note: Optional[str] = None
     savings_provisions_note: Optional[str] = None
@@ -248,17 +268,63 @@ class LegalCandidateResult(BaseModel):
     reranker_score: Optional[float] = None
 
 
+def parse_iso_date(date_val: Optional[str | datetime.date], field_name: str = "date") -> Optional[datetime.date]:
+    """
+    Validate and parse an ISO calendar date string (YYYY-MM-DD).
+
+    Rejects:
+    - Non-string / non-date types
+    - Incorrect formats (e.g. YYYY/MM/DD, DD-MM-YYYY)
+    - Impossible calendar dates (e.g. 2024-02-30, 2023-02-29, month > 12)
+    - Malformed strings
+    """
+    if date_val is None:
+        return None
+    if isinstance(date_val, datetime.date):
+        return date_val
+    if not isinstance(date_val, str):
+        raise ValueError(f"Invalid {field_name}: expected ISO date string 'YYYY-MM-DD', got {type(date_val).__name__}")
+
+    val = date_val.strip()
+    if not val:
+        return None
+
+    if len(val) != 10 or val[4] != "-" or val[7] != "-":
+        raise ValueError(f"Invalid {field_name} format: '{val}'. Expected ISO date string 'YYYY-MM-DD'.")
+
+    try:
+        return datetime.datetime.strptime(val, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValueError(f"Invalid {field_name} calendar date: '{val}'. {exc}") from exc
+
+
 class LegalRetrievalRequest(BaseModel):
     """Investigator query and chronological context for statutory retrieval."""
     raw_query: str
     conduct_date: Optional[str] = None
     proceeding_date: Optional[str] = None
+    proceeding_institution_date: Optional[str] = None
+    pending_at_commencement: Optional[bool] = Field(
+        default=None,
+        description="Whether an inquiry, investigation, or trial was verified pending immediately before 2024-07-01 under BNSS Section 531(2)(a).",
+    )
     proceeding_type: Optional[ProceedingType] = None
-    evidentiary_context: Optional[EvidentiaryContext] = None
+    evidentiary_context: Optional[EvidentiaryContext] = Field(
+        default=None,
+        description="Investigatory context for provenance and audit trails; does not independently determine statutory chronology.",
+    )
     include_historical: bool = False
     include_superseded: bool = False
     include_struck_down: bool = False
     limit: int = Field(default=10, ge=1, le=50)
+
+    @field_validator("conduct_date", "proceeding_date", "proceeding_institution_date")
+    @classmethod
+    def validate_iso_dates(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        parsed = parse_iso_date(v, field_name="date")
+        return parsed.isoformat() if parsed else None
 
 
 class LegalRetrievalResponse(BaseModel):
@@ -266,6 +332,8 @@ class LegalRetrievalResponse(BaseModel):
     raw_query: str
     conduct_date: Optional[str] = None
     proceeding_date: Optional[str] = None
+    proceeding_institution_date: Optional[str] = None
+    pending_at_commencement: Optional[bool] = None
     proceeding_type: Optional[ProceedingType] = None
     evidentiary_context: Optional[EvidentiaryContext] = None
     citation_match: Optional[CitationMatchMetadata] = None
