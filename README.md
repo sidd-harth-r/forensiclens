@@ -139,6 +139,11 @@ forensiclens/
 ├── scripts/                # Development, setup & data seeding scripts
 │
 ├── docs/                   # System design & architecture specifications
+│   ├── README.md           # Master documentation index
+│   ├── architecture/       # Subsystem architectural blueprints
+│   ├── implementation/     # Milestone implementation reports
+│   ├── engineering-notes/  # Technical hardening & verification notes
+│   ├── evaluation/         # Empirical benchmark & evaluation reports
 │   ├── PRD.md              # Product Requirements Document (v1.1)
 │   ├── DESIGN_SYSTEM.md    # UI / UX Design System specifications
 │   ├── ARCHITECTURE.md     # System architecture & security documentation
@@ -152,7 +157,19 @@ forensiclens/
 
 ---
 
-## 8. Security and Privacy Note
+## 8. Documentation
+
+Comprehensive project documentation is organized in the [`docs/`](docs/README.md) directory:
+
+- **[Documentation Index](docs/README.md)**: Master catalog and overview of all architectural specifications, implementation reports, and engineering notes.
+- **[Architecture Specifications](docs/architecture/)**: Authoritative subsystem blueprints, including the [B4.3.4 Hybrid Legal Retrieval Architecture](docs/architecture/B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md).
+- **[Implementation Milestone Reports](docs/implementation/)**: Verified delivery reports for legal foundations, lexical retrieval, and hybrid retrieval.
+- **[Engineering & Hardening Notes](docs/engineering-notes/legal-retrieval/)**: Hardening iterations covering atomic index activation, post-swap rollback protocols, strict pointer resolution, and exception classification corrections.
+- **Core Specifications**: [Product Requirements (PRD)](docs/PRD.md), [System Architecture](docs/ARCHITECTURE.md), [Database Schema](docs/DATABASE.md), and [Design System](docs/DESIGN_SYSTEM.md).
+
+---
+
+## 9. Security and Privacy Note
 
 ForensicLens is designed specifically for handling sensitive forensic data and evidentiary material:
 
@@ -163,7 +180,7 @@ ForensicLens is designed specifically for handling sensitive forensic data and e
 
 ---
 
-## 9. Development Roadmap
+## 10. Development Roadmap
 
 - [x] **Phase 0: Project Inception & Foundation**
   - Specification & requirements definition (PRD, Architecture, Database, Design System).

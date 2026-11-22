@@ -92,7 +92,59 @@ CREATE TABLE IF NOT EXISTS legal_elements (
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_legal_elements_key
     ON legal_elements (legal_id, element_key);
+
+-- 4. Standalone FTS5 full-text search index for legal provisions
+CREATE VIRTUAL TABLE IF NOT EXISTS legal_provisions_fts USING fts5(
+    legal_id UNINDEXED,
+    act,
+    section,
+    title,
+    text,
+    elements_text,
+    tokenize = 'unicode61'
+);
 """
+
+
+def rebuild_fts_index(conn: sqlite3.Connection) -> int:
+    """
+    Drop and rebuild the legal_provisions_fts index from legal_provisions and legal_elements.
+
+    Returns:
+        The number of provisions indexed into FTS5.
+    """
+    with conn:
+        conn.execute("DROP TABLE IF EXISTS legal_provisions_fts")
+        conn.execute(
+            """
+            CREATE VIRTUAL TABLE legal_provisions_fts USING fts5(
+                legal_id UNINDEXED,
+                act,
+                section,
+                title,
+                text,
+                elements_text,
+                tokenize = 'unicode61'
+            )
+            """
+        )
+        provisions = conn.execute(
+            "SELECT legal_id, act, section, title, text FROM legal_provisions ORDER BY legal_id"
+        ).fetchall()
+        for prov in provisions:
+            elements = conn.execute(
+                "SELECT element_key, description FROM legal_elements WHERE legal_id = ? ORDER BY ordinal",
+                (prov["legal_id"],),
+            ).fetchall()
+            elements_text = " ".join([f"{e['element_key']}: {e['description']}" for e in elements])
+            conn.execute(
+                """
+                INSERT INTO legal_provisions_fts (legal_id, act, section, title, text, elements_text)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (prov["legal_id"], prov["act"], prov["section"], prov["title"] or "", prov["text"], elements_text),
+            )
+        return len(provisions)
 
 
 def initialize_legal_kb(db_path: str | Path) -> sqlite3.Connection:

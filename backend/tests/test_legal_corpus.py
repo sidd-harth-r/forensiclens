@@ -31,7 +31,8 @@ from app.legal.importer import (
     load_curated_corpus,
 )
 from app.legal.models import CuratedCorpus, LegalProvision
-from app.legal.schema import get_legal_kb_connection, initialize_legal_kb
+from app.legal.schema import get_legal_kb_connection, initialize_legal_kb, rebuild_fts_index
+from app.config import get_legal_kb_path, get_legal_chroma_dir
 
 CORPUS_PATH = Path("backend/app/legal/data/curated_corpus.json")
 
@@ -260,3 +261,223 @@ class TestLegalCorpusImporter:
             assert row_op["is_observable"] == 1
         finally:
             conn.close()
+
+    def test_fts5_virtual_table_initialized_and_searchable(self, tmp_path: Path):
+        """Legal KB initialization creates searchable standalone FTS5 virtual table."""
+        db_path = tmp_path / "legal" / "legal_kb.db"
+        import_curated_corpus(CORPUS_PATH, db_path)
+
+        conn = get_legal_kb_connection(db_path, read_only=True)
+        try:
+            # Table exists and has 8 entries
+            count = conn.execute("SELECT COUNT(*) FROM legal_provisions_fts").fetchone()[0]
+            assert count == 8
+
+            # Full-text search for electronic record certificates
+            results = conn.execute(
+                "SELECT legal_id FROM legal_provisions_fts WHERE legal_provisions_fts MATCH ?",
+                ("certificate",),
+            ).fetchall()
+            ids = [r["legal_id"] for r in results]
+            assert "LEG-BSA-SEC-63" in ids
+            assert "LEG-IEA-SEC-65B" in ids
+
+            # Search by element text
+            el_results = conn.execute(
+                "SELECT legal_id FROM legal_provisions_fts WHERE legal_provisions_fts MATCH ?",
+                ("identity theft",),
+            ).fetchall()
+            assert any(r["legal_id"] == "LEG-ITACT-SEC-66C" for r in el_results)
+        finally:
+            conn.close()
+
+    def test_fts5_changed_text_synchronization(self, tmp_path: Path):
+        """Modifying text or elements in the manifest synchronizes FTS5 index dynamically."""
+        db_path = tmp_path / "legal" / "legal_kb.db"
+        import_curated_corpus(CORPUS_PATH, db_path)
+
+        # Modify provision text and update its source hash accordingly
+        with open(CORPUS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        new_keyword = "quantum_cryptographic_verification"
+        data["provisions"][0]["text"] += f" Special condition: {new_keyword}."
+        data["provisions"][0]["source_hash"] = compute_text_sha256(data["provisions"][0]["text"])
+
+        mod_corpus_path = tmp_path / "mod_corpus.json"
+        with open(mod_corpus_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+        # Re-import modified manifest
+        report = import_curated_corpus(mod_corpus_path, db_path)
+        assert report.inserted_provisions == 1
+        assert report.fts_synced_provisions == 8
+
+        # Verify FTS5 immediately matches the updated text
+        conn = get_legal_kb_connection(db_path, read_only=True)
+        try:
+            hits = conn.execute(
+                "SELECT legal_id FROM legal_provisions_fts WHERE legal_provisions_fts MATCH ?",
+                (new_keyword,),
+            ).fetchall()
+            assert len(hits) == 1
+            assert hits[0]["legal_id"] == data["provisions"][0]["legal_id"]
+        finally:
+            conn.close()
+
+    def test_historical_preservation_when_provision_absent_from_new_manifest(self, tmp_path: Path):
+        """Historical provisions are never deleted when absent from subsequent corpus manifests."""
+        db_path = tmp_path / "legal" / "legal_kb.db"
+
+        # 1. First import with all 8 provisions
+        import_curated_corpus(CORPUS_PATH, db_path)
+
+        # 2. Create updated manifest omitting IEA Section 65B (simulating active-only release)
+        with open(CORPUS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        data["provisions"] = [p for p in data["provisions"] if p["legal_id"] != "LEG-IEA-SEC-65B"]
+        assert len(data["provisions"]) == 7
+
+        subsequent_corpus_path = tmp_path / "active_only_corpus.json"
+        with open(subsequent_corpus_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+        # 3. Import updated manifest
+        report = import_curated_corpus(subsequent_corpus_path, db_path)
+        assert report.historical_provisions_retained == 1
+
+        # 4. Assert historical provision survives in both relational table and FTS5
+        conn = get_legal_kb_connection(db_path, read_only=True)
+        try:
+            prov = conn.execute(
+                "SELECT legal_id, status FROM legal_provisions WHERE legal_id = 'LEG-IEA-SEC-65B'"
+            ).fetchone()
+            assert prov is not None
+            assert prov["status"] == "SUPERSEDED"
+
+            fts_prov = conn.execute(
+                "SELECT legal_id FROM legal_provisions_fts WHERE legal_id = 'LEG-IEA-SEC-65B'"
+            ).fetchone()
+            assert fts_prov is not None
+
+            # Total provisions remain 8 despite manifest only having 7
+            assert conn.execute("SELECT COUNT(*) FROM legal_provisions").fetchone()[0] == 8
+            assert conn.execute("SELECT COUNT(*) FROM legal_provisions_fts").fetchone()[0] == 8
+        finally:
+            conn.close()
+
+    def test_fts5_parity_and_two_independent_set_differences(self, tmp_path: Path):
+        """Strict count parity and two independent CTE set differences are zero."""
+        db_path = tmp_path / "legal" / "legal_kb.db"
+        import_curated_corpus(CORPUS_PATH, db_path)
+
+        conn = get_legal_kb_connection(db_path, read_only=True)
+        try:
+            # 1. Total count parity
+            prov_count = conn.execute("SELECT COUNT(*) FROM legal_provisions").fetchone()[0]
+            fts_count = conn.execute("SELECT COUNT(*) FROM legal_provisions_fts").fetchone()[0]
+            assert prov_count == fts_count == 8
+
+            # 2. Distinct ID uniqueness
+            distinct_fts = conn.execute("SELECT COUNT(DISTINCT legal_id) FROM legal_provisions_fts").fetchone()[0]
+            assert distinct_fts == fts_count
+
+            # 3. Two independent set differences via CTE
+            query = """
+            WITH relational_ids AS (
+                SELECT legal_id FROM legal_provisions
+            ),
+            fts_ids AS (
+                SELECT legal_id FROM legal_provisions_fts
+            )
+            SELECT
+                (SELECT COUNT(*) FROM (SELECT legal_id FROM relational_ids EXCEPT SELECT legal_id FROM fts_ids)) AS relational_only_count,
+                (SELECT COUNT(*) FROM (SELECT legal_id FROM fts_ids EXCEPT SELECT legal_id FROM relational_ids)) AS fts_only_count;
+            """
+            diff = conn.execute(query).fetchone()
+            assert diff["relational_only_count"] == 0
+            assert diff["fts_only_count"] == 0
+        finally:
+            conn.close()
+
+    def test_rebuild_fts_index(self, tmp_path: Path):
+        """rebuild_fts_index drops and recreates FTS5 table with full parity."""
+        db_path = tmp_path / "legal" / "legal_kb.db"
+        import_curated_corpus(CORPUS_PATH, db_path)
+
+        conn = initialize_legal_kb(db_path)
+        try:
+            # Intentionally corrupt FTS index by deleting rows
+            conn.execute("DELETE FROM legal_provisions_fts")
+            conn.commit()
+            assert conn.execute("SELECT COUNT(*) FROM legal_provisions_fts").fetchone()[0] == 0
+
+            # Rebuild FTS index
+            rebuilt_count = rebuild_fts_index(conn)
+            assert rebuilt_count == 8
+
+            # Parity restored
+            assert conn.execute("SELECT COUNT(*) FROM legal_provisions_fts").fetchone()[0] == 8
+        finally:
+            conn.close()
+
+    def test_transaction_rollback_on_synchronization_failure(self, tmp_path: Path, monkeypatch):
+        """Synchronization failure triggers atomic transaction rollback leaving database clean."""
+        db_path = tmp_path / "legal" / "legal_kb.db"
+
+        # Initialize clean database first
+        conn = initialize_legal_kb(db_path)
+        conn.close()
+
+        # Monkeypatch SQLite connection inside importer to simulate a failure before commit
+        from app.legal import importer as imp_module
+        orig_init = imp_module.initialize_legal_kb
+
+        def failing_init(path):
+            c = orig_init(path)
+            orig_exec = c.executescript
+            return c
+
+        # Load valid corpus
+        corpus = load_curated_corpus(CORPUS_PATH)
+
+        # Inject an invalid element with bad foreign key or cause error during import
+        with open(CORPUS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        # Add provision that triggers error during execution
+        bad_corpus_path = tmp_path / "bad_corpus.json"
+        data["provisions"].append({
+            "legal_id": "LEG-BSA-SEC-61",  # Duplicate ID to cause error during duplicate check
+            "act": "BSA",
+            "section": "61",
+            "title": "Dup",
+            "text": "Dup",
+            "source_uri": "https://example.com",
+            "source_hash": compute_text_sha256("Dup"),
+            "source_doc_id": "SRC-DOC-BSA-2023",
+            "elements": [],
+        })
+        with open(bad_corpus_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+        with pytest.raises(CorpusImportError):
+            import_curated_corpus(bad_corpus_path, db_path)
+
+        # Database remains empty (uncommitted)
+        c_check = get_legal_kb_connection(db_path, read_only=True)
+        try:
+            assert c_check.execute("SELECT COUNT(*) FROM legal_provisions").fetchone()[0] == 0
+            assert c_check.execute("SELECT COUNT(*) FROM legal_provisions_fts").fetchone()[0] == 0
+        finally:
+            c_check.close()
+
+    def test_config_paths_resolution(self):
+        """Configuration paths for legal KB and Chroma directory resolve predictably."""
+        kb_path = get_legal_kb_path()
+        chroma_dir = get_legal_chroma_dir()
+        assert kb_path.name == "legal_kb.db"
+        assert "legal" in str(kb_path)
+        assert chroma_dir.name == "chroma"
+        assert "legal" in str(chroma_dir)

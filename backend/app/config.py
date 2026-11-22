@@ -41,6 +41,39 @@ def get_cases_dir() -> Path:
     return get_data_dir() / "cases"
 
 
+def get_legal_dir() -> Path:
+    """Return configured legal knowledge base root directory."""
+    raw = os.environ.get("LEGAL_DIR")
+    if raw:
+        p = Path(raw)
+        if not p.is_absolute():
+            return (PROJECT_ROOT / p).resolve()
+        return p.resolve()
+    return get_data_dir() / "legal"
+
+
+def get_legal_kb_path() -> Path:
+    """Return configured legal KB SQLite database path."""
+    raw = os.environ.get("LEGAL_KB_PATH")
+    if raw:
+        p = Path(raw)
+        if not p.is_absolute():
+            return (PROJECT_ROOT / p).resolve()
+        return p.resolve()
+    return get_legal_dir() / "legal_kb.db"
+
+
+def get_legal_chroma_dir() -> Path:
+    """Return configured legal ChromaDB vector store directory."""
+    raw = os.environ.get("LEGAL_CHROMA_DIR")
+    if raw:
+        p = Path(raw)
+        if not p.is_absolute():
+            return (PROJECT_ROOT / p).resolve()
+        return p.resolve()
+    return get_legal_dir() / "chroma"
+
+
 # ---------------------------------------------------------------------------
 # Retrieval and Model Settings (Step 7)
 # ---------------------------------------------------------------------------

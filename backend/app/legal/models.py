@@ -7,7 +7,8 @@ source documents, statutory provisions, elements, and importer reports.
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from enum import Enum
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 LegalStatus = Literal["IN_FORCE", "REPEALED", "STRUCK_DOWN", "SUPERSEDED"]
@@ -132,4 +133,163 @@ class ImportReport(BaseModel):
     skipped_provisions: int = 0
     rejected_provisions: int = 0
     inserted_elements: int = 0
+    fts_synced_provisions: int = 0
+    historical_provisions_retained: int = 0
     errors: List[str] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Legal Retrieval Contracts & Enumerations (B4.3.4 Architecture)
+# ---------------------------------------------------------------------------
+
+
+class ProceedingType(str, Enum):
+    """Formal legal proceeding classifications."""
+    INVESTIGATION = "INVESTIGATION"
+    TRIAL = "TRIAL"
+    INQUIRY = "INQUIRY"
+
+
+class EvidentiaryContext(str, Enum):
+    """Technical source format of electronic forensic evidence."""
+    PRIMARY_DEVICE = "PRIMARY_DEVICE"
+    EXTRACTED_IMAGE = "EXTRACTED_IMAGE"
+    SERVER_LOG = "SERVER_LOG"
+
+
+class TemporalAssessmentStatus(str, Enum):
+    """
+    Statutory chronology and retrieval-status assessment.
+
+    NOTE: None of these statuses determines which law legally governs a conduct
+    or proceeding. Legal applicability is a judicial and professional conclusion
+    determined by courts and legal counsel.
+    """
+    CURRENT_IN_FORCE = "CURRENT_IN_FORCE"
+    HISTORICAL_SUPERSEDED = "HISTORICAL_SUPERSEDED"
+    HISTORICAL_STRUCK_DOWN = "HISTORICAL_STRUCK_DOWN"
+    NOT_COMMENCED_ON_DATE = "NOT_COMMENCED_ON_DATE"
+    UNRESOLVED_TRANSITIONAL = "UNRESOLVED_TRANSITIONAL"
+    HUMAN_REVIEW_REQUIRED = "HUMAN_REVIEW_REQUIRED"
+
+
+class LegalElementResult(BaseModel):
+    """Decomposed statutory element formatted for retrieval output."""
+    element_key: str
+    description: str
+    category: str
+    requires_human_judgment: bool
+    is_observable: bool
+    ordinal: int
+
+
+class ExactCitationMatchResult(BaseModel):
+    """Deterministic statutory match resolved via parameterized SQL lookup."""
+    legal_id: str
+    act_name: str
+    section_number: str
+    matched_alias: str
+    title: str
+    text: str
+    status: str
+    classification: str
+    effective_from: Optional[str] = None
+    effective_to: Optional[str] = None
+    source_uri: str
+    source_hash: str
+    retrieval_method: str = "EXACT_CITATION"
+
+
+class CitationMatchMetadata(BaseModel):
+    """Metadata regarding exact citation extraction and ambiguity detection."""
+    is_exact_match: bool = False
+    matched_act_alias: Optional[str] = None
+    canonical_act: Optional[str] = None
+    matched_section: Optional[str] = None
+    is_ambiguous: bool = False
+    ambiguity_candidates: List[str] = Field(default_factory=list)
+
+
+class LegalCandidateResult(BaseModel):
+    """Candidate statutory provision produced by the discovery pipeline."""
+    legal_id: str
+    legal_version_id: str
+    act_name: str
+    section_number: str
+    heading: str
+    statutory_text: str
+    statutory_status: str  # IN_FORCE, SUPERSEDED, STRUCK_DOWN, REPEALED
+    classification: str    # SUBSTANTIVE_CRIMINAL, EVIDENTIARY, PROCEDURAL, etc.
+    applicable_version: str
+    effective_from: Optional[str] = None
+    effective_to: Optional[str] = None
+
+    # Chronological assessment (Factual metadata; NOT judicial determination)
+    temporal_assessment: TemporalAssessmentStatus
+    judicial_status: str = "VALID"
+    judicial_invalidation_note: Optional[str] = None
+    savings_provisions_note: Optional[str] = None
+    source_uri: str
+    source_hash: str
+    source_doc_id: str
+    corpus_version: str
+    superseded_by_legal_id: Optional[str] = None
+    elements: List[LegalElementResult]
+
+    # Discovery provenance & scores (Raw algorithm metrics; strictly NOT guilt or legal proof)
+    retrieval_method: str  # HYBRID_RRF, LEXICAL_FTS5, SEMANTIC_DENSE
+    lexical_rank: Optional[int] = None
+    lexical_score: Optional[float] = None
+    semantic_rank: Optional[int] = None
+    semantic_score: Optional[float] = None
+    fused_rank: Optional[int] = None
+    rrf_score: Optional[float] = None
+    reranker_rank: Optional[int] = None
+    reranker_score: Optional[float] = None
+
+
+class LegalRetrievalRequest(BaseModel):
+    """Investigator query and chronological context for statutory retrieval."""
+    raw_query: str
+    conduct_date: Optional[str] = None
+    proceeding_date: Optional[str] = None
+    proceeding_type: Optional[ProceedingType] = None
+    evidentiary_context: Optional[EvidentiaryContext] = None
+    include_historical: bool = False
+    include_superseded: bool = False
+    include_struck_down: bool = False
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class LegalRetrievalResponse(BaseModel):
+    """Response containing exact citation matches and ranked discovery candidates."""
+    raw_query: str
+    conduct_date: Optional[str] = None
+    proceeding_date: Optional[str] = None
+    proceeding_type: Optional[ProceedingType] = None
+    evidentiary_context: Optional[EvidentiaryContext] = None
+    citation_match: Optional[CitationMatchMetadata] = None
+
+    # Structural separation between exact matches and discovery candidates
+    exact_citation_matches: List[ExactCitationMatchResult] = Field(default_factory=list)
+    discovery_candidates: List[LegalCandidateResult] = Field(default_factory=list)
+
+    total_candidates_found: int
+    unresolved_legal_questions: List[str] = Field(default_factory=list)
+    provenance: Dict[str, Any]
+
+
+class LegalIndexManifest(BaseModel):
+    """Metadata manifest recorded in global legal vector store collection."""
+    index_version: str = "1.0"
+    corpus_version: str = "2026.1.0"
+    corpus_manifest_hash: str
+    embedding_model_name: str = "BAAI/bge-small-en-v1.5"
+    embedding_model_revision: Optional[str] = None
+    model_artifact_hash: Optional[str] = None
+    embedding_dimension: int = 384
+    normalization_configuration: str = "L2_COSINE"
+    document_construction_version: str = "legal-doc-repr/v1"
+    distance_metric: str = "cosine"
+    indexed_document_count: int
+    built_at: str
