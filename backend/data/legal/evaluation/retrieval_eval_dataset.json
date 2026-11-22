@@ -1,0 +1,257 @@
+{
+  "dataset_version": "1.0.0",
+  "corpus_version": "2026.1.0",
+  "description": "Deterministic, auditable evaluation benchmark for ForensicLens Indian statutory legal retrieval (B4.3.4.5). Manually grounded in the 8 curated statutory provisions across BSA 2023, IT Act 2000, and IEA 1872.",
+  "queries": [
+    {
+      "query_id": "EVAL-Q01",
+      "query_text": "Section 66C IT Act",
+      "category": "EXACT_CITATION",
+      "expected_exact_match": "LEG-ITACT-SEC-66C",
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-66C"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Explicit Section-before-Act citation targeting IT Act Section 66C (identity theft)."
+    },
+    {
+      "query_id": "EVAL-Q02",
+      "query_text": "BSA Section 63",
+      "category": "EXACT_CITATION",
+      "expected_exact_match": "LEG-BSA-SEC-63",
+      "expected_relevant_legal_ids": ["LEG-BSA-SEC-63"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Explicit Act-before-Section citation targeting BSA Section 63 (electronic records admissibility conditions)."
+    },
+    {
+      "query_id": "EVAL-Q03",
+      "query_text": "LEG-ITACT-SEC-43",
+      "category": "EXACT_CITATION",
+      "expected_exact_match": "LEG-ITACT-SEC-43",
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-43"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Direct legal ID reference targeting IT Act Section 43."
+    },
+    {
+      "query_id": "EVAL-Q04",
+      "query_text": "s. 43 of Information Technology Act, 2000",
+      "category": "ALIAS_VARIATION",
+      "expected_exact_match": "LEG-ITACT-SEC-43",
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-43"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Uses abbreviation 's.' and formal canonical Act name with enactment year."
+    },
+    {
+      "query_id": "EVAL-Q05",
+      "query_text": "Sakshya Adhiniyam Section 61",
+      "category": "ALIAS_VARIATION",
+      "expected_exact_match": "LEG-BSA-SEC-61",
+      "expected_relevant_legal_ids": ["LEG-BSA-SEC-61"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Uses vernacular alias 'Sakshya Adhiniyam' for Bharatiya Sakshya Adhiniyam, 2023."
+    },
+    {
+      "query_id": "EVAL-Q06",
+      "query_text": "Indian Evidence Act Section 65B",
+      "category": "ALIAS_VARIATION",
+      "expected_exact_match": "LEG-IEA-SEC-65B",
+      "expected_relevant_legal_ids": ["LEG-IEA-SEC-65B"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Full statutory title for historical superseded provision IEA Section 65B."
+    },
+    {
+      "query_id": "EVAL-Q07",
+      "query_text": "Section 63(4) BSA",
+      "category": "SUBSECTION_CITATION",
+      "expected_exact_match": "LEG-BSA-SEC-63",
+      "expected_relevant_legal_ids": ["LEG-BSA-SEC-63"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Subsection (4) certificate requirement resolves to parent Section 63 under approved citation parser."
+    },
+    {
+      "query_id": "EVAL-Q08",
+      "query_text": "Section 43(a) IT Act",
+      "category": "SUBSECTION_CITATION",
+      "expected_exact_match": "LEG-ITACT-SEC-43",
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-43"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Subsection (a) unauthorized access clause resolves to parent Section 43."
+    },
+    {
+      "query_id": "EVAL-Q09",
+      "query_text": "unauthorized access download copy data extract database",
+      "category": "LEXICAL_KEYWORD",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-43"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Matches key statutory verbs of IT Act Section 43 (accesses, downloads, copies, extracts data)."
+    },
+    {
+      "query_id": "EVAL-Q10",
+      "query_text": "electronic signature password unique identification feature fraudulent use",
+      "category": "LEXICAL_KEYWORD",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-66C"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Directly matches statutory phrasing of IT Act Section 66C identity theft."
+    },
+    {
+      "query_id": "EVAL-Q11",
+      "query_text": "computer contaminant virus damage disrupt denial of access",
+      "category": "LEXICAL_KEYWORD",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-43", "LEG-ITACT-SEC-66"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Matches civil liability under Section 43(c)-(f) and criminal liability under Section 66 r/w 43."
+    },
+    {
+      "query_id": "EVAL-Q12",
+      "query_text": "certificate requirements for admissibility of digital device evidence in court",
+      "category": "SEMANTIC_PARAPHRASE",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-BSA-SEC-63"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Paraphrased forensic query targeting mandatory certificate conditions under BSA Section 63."
+    },
+    {
+      "query_id": "EVAL-Q13",
+      "query_text": "dishonest digital tampering hacking into computer terminal or source code",
+      "category": "SEMANTIC_PARAPHRASE",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-66", "LEG-ITACT-SEC-43"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Semantic description of computer hacking and dishonest alteration under IT Act Sections 66 and 43."
+    },
+    {
+      "query_id": "EVAL-Q14",
+      "query_text": "proof of electronic records by primary evidence video recordings",
+      "category": "SEMANTIC_PARAPHRASE",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-BSA-SEC-62"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Semantic query matching Explanation to BSA Section 62 regarding primary evidence proof of video and electronic records."
+    },
+    {
+      "query_id": "EVAL-Q15",
+      "query_text": "Section 66",
+      "category": "AMBIGUOUS_UNDERSPECIFIED",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-66"],
+      "expected_ambiguous": true,
+      "expected_no_match": false,
+      "rationale": "Underspecified section number without Act name. Citation parser must mark is_ambiguous=True without guessing. Relevant target is Section 66; Sections 66A and 66C are distinct provisions and are not equivalent."
+    },
+    {
+      "query_id": "EVAL-Q16",
+      "query_text": "Section 43",
+      "category": "AMBIGUOUS_UNDERSPECIFIED",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-43"],
+      "expected_ambiguous": true,
+      "expected_no_match": false,
+      "rationale": "Section number without Act name. Resolver must flag ambiguous citation rather than returning a false exact match."
+    },
+    {
+      "query_id": "EVAL-Q17",
+      "query_text": "Section 65",
+      "category": "AMBIGUOUS_UNDERSPECIFIED",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": [],
+      "expected_ambiguous": true,
+      "expected_no_match": false,
+      "rationale": "Section reference without Act name. Section 65 is distinct from Section 65B and does not exist in the curated 8-provision closed set. Must trigger ambiguous citation metadata with candidates list while yielding no relevant discovery matches."
+    },
+    {
+      "query_id": "EVAL-Q18",
+      "query_text": "Section 65B Indian Evidence Act",
+      "category": "HISTORICAL_SUPERSEDED",
+      "expected_exact_match": "LEG-IEA-SEC-65B",
+      "expected_relevant_legal_ids": ["LEG-IEA-SEC-65B"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Exact citation for historical provision IEA Section 65B, superseded by BSA Section 63."
+    },
+    {
+      "query_id": "EVAL-Q19",
+      "query_text": "admissibility of electronic records under repealed Evidence Act 1872",
+      "category": "HISTORICAL_SUPERSEDED",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-IEA-SEC-65B"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Historical inquiry regarding electronic record admissibility under the superseded 1872 Evidence Act."
+    },
+    {
+      "query_id": "EVAL-Q20",
+      "query_text": "Section 66A IT Act",
+      "category": "STRUCK_DOWN",
+      "expected_exact_match": "LEG-ITACT-SEC-66A",
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-66A"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Exact citation for judicially invalidated provision IT Act Section 66A (Shreya Singhal v. Union of India)."
+    },
+    {
+      "query_id": "EVAL-Q21",
+      "query_text": "punishment for sending offensive or menacing messages online",
+      "category": "STRUCK_DOWN",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": ["LEG-ITACT-SEC-66A"],
+      "expected_ambiguous": false,
+      "expected_no_match": false,
+      "rationale": "Discovery query matching the statutory text of invalidated Section 66A."
+    },
+    {
+      "query_id": "EVAL-Q22",
+      "query_text": "narcotic drugs psychotropic substances commercial quantity seizure NDPS",
+      "category": "NO_MATCH_OUT_OF_CORPUS",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": [],
+      "expected_ambiguous": false,
+      "expected_no_match": true,
+      "rationale": "NDPS narcotics search completely outside the curated electronic evidence and cybercrime corpus."
+    },
+    {
+      "query_id": "EVAL-Q23",
+      "query_text": "Section 302 Indian Penal Code murder punishment",
+      "category": "NO_MATCH_OUT_OF_CORPUS",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": [],
+      "expected_ambiguous": false,
+      "expected_no_match": true,
+      "rationale": "IPC Section 302 is not in the curated legal database; system must return no exact match."
+    },
+    {
+      "query_id": "EVAL-Q24",
+      "query_text": "dishonour of cheque for insufficiency of funds Negotiable Instruments Act Section 138",
+      "category": "NO_MATCH_OUT_OF_CORPUS",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": [],
+      "expected_ambiguous": false,
+      "expected_no_match": true,
+      "rationale": "Banking and cheque bounce provision outside the cyber and electronic evidence corpus."
+    },
+    {
+      "query_id": "EVAL-Q25",
+      "query_text": "patent trademark copyright infringement civil damages intellectual property",
+      "category": "NO_MATCH_OUT_OF_CORPUS",
+      "expected_exact_match": null,
+      "expected_relevant_legal_ids": [],
+      "expected_ambiguous": false,
+      "expected_no_match": true,
+      "rationale": "Intellectual property query outside the curated electronic records and cybercrime corpus."
+    }
+  ]
+}

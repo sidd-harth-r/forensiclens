@@ -141,6 +141,48 @@ class TestTemporalAssessmentUnit:
         assert "2015-03-24" in result.explanation
         assert any("Judicially invalidated" in f for f in result.unresolved_facts)
 
+    def test_it_act_66a_immediately_before_24_march_2015(self):
+        """IT Act Section 66A on day immediately before invalidation (2015-03-23) was CURRENT_IN_FORCE."""
+        result = assess_temporal_details(
+            status="STRUCK_DOWN",
+            effective_from="2009-10-27",
+            effective_to="2015-03-24",
+            proceeding_date="2015-03-23",
+            legal_id="LEG-ITACT-SEC-66A",
+        )
+        assert result.status == TemporalAssessmentStatus.CURRENT_IN_FORCE
+        assert "in force on proceeding date 2015-03-23" in result.explanation
+        assert "subsequently judicially invalidated on 2015-03-24" in result.explanation
+        assert result.unresolved_facts == []
+
+    def test_it_act_66a_on_24_march_2015(self):
+        """IT Act Section 66A on exact day of invalidation (2015-03-24) is HISTORICAL_STRUCK_DOWN."""
+        result = assess_temporal_details(
+            status="STRUCK_DOWN",
+            effective_from="2009-10-27",
+            effective_to="2015-03-24",
+            proceeding_date="2015-03-24",
+            legal_id="LEG-ITACT-SEC-66A",
+        )
+        assert result.status == TemporalAssessmentStatus.HISTORICAL_STRUCK_DOWN
+        assert "two-judge bench" in result.explanation
+        assert "2015-03-24" in result.explanation
+        assert any("Judicially invalidated" in f for f in result.unresolved_facts)
+
+    def test_it_act_66a_immediately_after_24_march_2015(self):
+        """IT Act Section 66A on day immediately after invalidation (2015-03-25) is HISTORICAL_STRUCK_DOWN."""
+        result = assess_temporal_details(
+            status="STRUCK_DOWN",
+            effective_from="2009-10-27",
+            effective_to="2015-03-24",
+            proceeding_date="2015-03-25",
+            legal_id="LEG-ITACT-SEC-66A",
+        )
+        assert result.status == TemporalAssessmentStatus.HISTORICAL_STRUCK_DOWN
+        assert "two-judge bench" in result.explanation
+        assert "2015-03-24" in result.explanation
+        assert any("Judicially invalidated" in f for f in result.unresolved_facts)
+
     def test_missing_proceeding_date_for_struck_down_provision(self):
         """Missing proceeding date for struck-down provision returns HUMAN_REVIEW_REQUIRED."""
         result = assess_temporal_details(
@@ -327,8 +369,8 @@ class TestTemporalAssessmentUnit:
         assert any("Unverified pending_at_commencement" in f for f in res.unresolved_facts)
 
     def test_ulq002_proceeding_instituted_on_or_after_july_2024(self):
-        """Proceeding instituted on or after July 1, 2024 cannot have been pending; returns HISTORICAL_SUPERSEDED regardless of pending flag."""
-        for pending_flag in (None, False, True):
+        """Proceeding instituted on or after July 1, 2024 (without contradictory pending flag) returns HISTORICAL_SUPERSEDED."""
+        for pending_flag in (None, False):
             res = assess_temporal_details(
                 status="SUPERSEDED",
                 effective_from="1974-04-01",
@@ -344,6 +386,42 @@ class TestTemporalAssessmentUnit:
             assert res.status == TemporalAssessmentStatus.HISTORICAL_SUPERSEDED
             assert "instituted on 2024-07-15 (on/after July 1, 2024)" in res.explanation
             assert "pending-proceeding savings under BNSS Section 531(2)(a) does not apply" in res.explanation
+
+    def test_ulq002_contradictory_institution_date_after_proceeding_date(self):
+        """Institution date subsequent to reference proceeding date produces HUMAN_REVIEW_REQUIRED."""
+        res = assess_temporal_details(
+            status="SUPERSEDED",
+            effective_from="1974-04-01",
+            effective_to="2024-06-30",
+            conduct_date="2024-04-10",
+            proceeding_institution_date="2024-10-01",
+            proceeding_date="2024-09-01",
+            proceeding_type=ProceedingType.INVESTIGATION,
+            legal_id="LEG-CRPC-SEC-161",
+        )
+        assert res.status == TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED
+        assert "Contradictory transitional inputs" in res.explanation
+        assert "is subsequent to proceeding_date" in res.explanation
+        assert any("Contradictory input dates" in f for f in res.unresolved_facts)
+
+    def test_ulq002_contradictory_post_commencement_institution_with_pending_flag(self):
+        """Post-commencement institution with pending_at_commencement=True is contradictory and produces HUMAN_REVIEW_REQUIRED."""
+        res = assess_temporal_details(
+            status="SUPERSEDED",
+            effective_from="1974-04-01",
+            effective_to="2024-06-30",
+            conduct_date="2024-04-10",
+            proceeding_institution_date="2024-07-15",
+            pending_at_commencement=True,
+            proceeding_date="2024-09-01",
+            proceeding_type=ProceedingType.INVESTIGATION,
+            legal_id="LEG-CRPC-SEC-161",
+            superseded_by_legal_id="LEG-BNSS-SEC-175",
+        )
+        assert res.status == TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED
+        assert "Contradictory transitional inputs" in res.explanation
+        assert "cannot factually have been pending immediately before commencement" in res.explanation
+        assert any("Contradictory transitional inputs" in f for f in res.unresolved_facts)
 
     def test_missing_commencement_metadata(self):
         """In-force provision without commencement metadata produces HUMAN_REVIEW_REQUIRED."""

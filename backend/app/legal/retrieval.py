@@ -287,10 +287,9 @@ def assess_temporal_details(
                 status=TemporalAssessmentStatus.HISTORICAL_STRUCK_DOWN,
                 explanation=(
                     f"Provision was judicially invalidated by the Supreme Court of India (two-judge bench) in "
-                    f"Shreya Singhal v. Union of India (2015) 5 SCC 1 on {effective_to} prior to proceeding date {proceeding_date}; "
-                    "unenforceable as substantive criminal law."
+                    f"Shreya Singhal v. Union of India (2015) 5 SCC 1 on {effective_to} prior to proceeding date {proceeding_date}."
                 ),
-                unresolved_facts=["Judicially invalidated; substantive criminal charges under this provision are barred under Indian constitutional law."],
+                unresolved_facts=["Judicially invalidated on 2015-03-24 by Supreme Court decision in Shreya Singhal v. Union of India (2015) 5 SCC 1."],
             )
         elif eff_to_d and proc_d < eff_to_d:
             # Proceeding date is prior to judicial invalidation
@@ -337,7 +336,33 @@ def assess_temporal_details(
     # It requires explicit pending_at_commencement verification (True / False / None).
     if (proc_type_val in ("INVESTIGATION", "TRIAL", "INQUIRY") or inst_d is not None or pending_at_commencement is not None) and norm_status in ("SUPERSEDED", "REPEALED"):
         if proc_d >= TRANSITION_DATE:
-            # Check 1: Missing institution date where required
+            # Check 1: Contradictory transitional inputs
+            if inst_d is not None and inst_d > proc_d:
+                return TemporalAssessment(
+                    status=TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED,
+                    explanation=(
+                        f"Contradictory transitional inputs: proceeding_institution_date ({proceeding_institution_date}) "
+                        f"is subsequent to proceeding_date ({proceeding_date}); human review required."
+                    ),
+                    unresolved_facts=[
+                        "Contradictory input dates: proceeding institution date cannot be subsequent to proceeding reference date."
+                    ],
+                )
+
+            if inst_d is not None and inst_d >= TRANSITION_DATE and pending_at_commencement is True:
+                return TemporalAssessment(
+                    status=TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED,
+                    explanation=(
+                        f"Contradictory transitional inputs: proceeding instituted on {proceeding_institution_date} (on/after July 1, 2024) "
+                        "cannot factually have been pending immediately before commencement (June 30, 2024) under BNSS Section 531(2)(a); "
+                        "human review required."
+                    ),
+                    unresolved_facts=[
+                        "Contradictory transitional inputs: proceeding_institution_date is on/after commencement but pending_at_commencement is asserted as True."
+                    ],
+                )
+
+            # Check 2: Missing institution date where required
             if inst_d is None:
                 return TemporalAssessment(
                     status=TemporalAssessmentStatus.HUMAN_REVIEW_REQUIRED,
@@ -351,7 +376,7 @@ def assess_temporal_details(
                     ],
                 )
 
-            # Check 2: Institution on or after 2024-07-01 (cannot have been pending immediately before commencement)
+            # Check 3: Institution on or after 2024-07-01 (cannot have been pending immediately before commencement)
             if inst_d >= TRANSITION_DATE:
                 rep_info = f" by {superseded_by_legal_id}" if superseded_by_legal_id else ""
                 return TemporalAssessment(
@@ -368,7 +393,7 @@ def assess_temporal_details(
                     ),
                 )
 
-            # Check 3: Institution before 2024-07-01 (inst_d < TRANSITION_DATE)
+            # Check 4: Institution before 2024-07-01 (inst_d < TRANSITION_DATE)
             if pending_at_commencement is True:
                 # Verified pending immediately before commencement
                 proc_str = proc_type_val.lower() if proc_type_val else "proceeding"

@@ -46,6 +46,7 @@ from app.legal.vector_store import (
     compute_corpus_manifest_hash,
     is_chroma_not_found_error,
 )
+from app.legal.evaluation import EvaluationRunner
 
 __all__ = [
     "initialize_legal_kb",
@@ -84,4 +85,5 @@ __all__ = [
     "build_legal_document_text",
     "compute_corpus_manifest_hash",
     "is_chroma_not_found_error",
+    "EvaluationRunner",
 ]
