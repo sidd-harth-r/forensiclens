@@ -564,4 +564,451 @@ describe("API Client & Services Tests", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  // =========================================================================
+  // Milestone B4.3.5.4 Phase 2 Step 1: PUT, DELETE, Query & Header Tests
+  // =========================================================================
+
+  test("apiClient.put sends JSON payload, custom headers, and parses response", async () => {
+    const originalFetch = globalThis.fetch;
+    let requestedUrl = "";
+    let sentMethod = "";
+    let sentHeaders = null;
+    let sentBody = null;
+    try {
+      globalThis.fetch = async (url, options) => {
+        requestedUrl = String(url);
+        sentMethod = options?.method;
+        sentHeaders = options?.headers;
+        sentBody = options?.body ? JSON.parse(options.body) : null;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            elementId: "CLE_001",
+            elementKey: "BSA-65B-4-A",
+            assessmentStatus: "SUPPORTED",
+            notes: "Verified against syslog",
+            covered: true,
+          }),
+        };
+      };
+
+      const { apiClient } = await import("../src/services/apiClient.ts");
+      const res = await apiClient.put(
+        "/api/cases/CASE-1/legal/provisions/CLM-1/elements/BSA-65B-4-A",
+        { assessmentStatus: "SUPPORTED", assessmentNotes: "Verified against syslog" },
+        undefined,
+        undefined,
+        15000,
+        { "X-Examiner-Id": "EXAMINER-42" }
+      );
+
+      assert.equal(sentMethod, "PUT");
+      assert.ok(requestedUrl.includes("/api/cases/CASE-1/legal/provisions/CLM-1/elements/BSA-65B-4-A"));
+      assert.equal(sentHeaders["X-Examiner-Id"], "EXAMINER-42");
+      assert.equal(sentHeaders["Content-Type"], "application/json");
+      assert.equal(sentHeaders["Accept"], "application/json");
+      assert.deepEqual(sentBody, { assessmentStatus: "SUPPORTED", assessmentNotes: "Verified against syslog" });
+      assert.equal(res.elementId, "CLE_001");
+      assert.equal(res.assessmentStatus, "SUPPORTED");
+      assert.equal(res.covered, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("apiClient.delete sends DELETE request with query parameters and custom headers", async () => {
+    const originalFetch = globalThis.fetch;
+    let requestedUrl = "";
+    let sentMethod = "";
+    let sentHeaders = null;
+    try {
+      globalThis.fetch = async (url, options) => {
+        requestedUrl = String(url);
+        sentMethod = options?.method;
+        sentHeaders = options?.headers;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ deleted: true, mappingId: "CLM-123" }),
+        };
+      };
+
+      const { apiClient } = await import("../src/services/apiClient.ts");
+      const res = await apiClient.delete(
+        "/api/cases/CASE-1/legal/provisions/CLM-123",
+        { archive_only: true },
+        undefined,
+        15000,
+        { "X-Examiner-Id": "EXAMINER-1" }
+      );
+
+      assert.equal(sentMethod, "DELETE");
+      assert.ok(requestedUrl.includes("/api/cases/CASE-1/legal/provisions/CLM-123"));
+      assert.ok(requestedUrl.includes("archive_only=true"));
+      assert.equal(sentHeaders["X-Examiner-Id"], "EXAMINER-1");
+      assert.equal(res.deleted, true);
+      assert.equal(res.mappingId, "CLM-123");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("apiClient.post handles query parameters in addition to request body", async () => {
+    const originalFetch = globalThis.fetch;
+    let requestedUrl = "";
+    let sentMethod = "";
+    let sentBody = null;
+    try {
+      globalThis.fetch = async (url, options) => {
+        requestedUrl = String(url);
+        sentMethod = options?.method;
+        sentBody = options?.body ? JSON.parse(options.body) : null;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ caseId: "CASE-1", suggestions: [], totalCount: 0 }),
+        };
+      };
+
+      const { apiClient } = await import("../src/services/apiClient.ts");
+      const res = await apiClient.post(
+        "/api/cases/CASE-1/legal/suggest",
+        undefined,
+        { limit: 25 }
+      );
+
+      assert.equal(sentMethod, "POST");
+      assert.ok(requestedUrl.includes("/api/cases/CASE-1/legal/suggest"));
+      assert.ok(requestedUrl.includes("limit=25"));
+      assert.equal(sentBody, null);
+      assert.equal(res.caseId, "CASE-1");
+      assert.equal(res.totalCount, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("apiClient.get propagates custom headers", async () => {
+    const originalFetch = globalThis.fetch;
+    let sentHeaders = null;
+    try {
+      globalThis.fetch = async (_url, options) => {
+        sentHeaders = options?.headers;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ status: "ok" }),
+        };
+      };
+
+      const { apiClient } = await import("../src/services/apiClient.ts");
+      await apiClient.get("/api/health", undefined, undefined, 15000, {
+        "X-Custom-Client": "ForensicLens-Test",
+      });
+
+      assert.equal(sentHeaders["X-Custom-Client"], "ForensicLens-Test");
+      assert.equal(sentHeaders["Accept"], "application/json");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("apiClient handles 204 No Content with empty object response", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => ({
+        ok: true,
+        status: 204,
+        headers: new Headers(),
+        text: async () => "",
+      });
+
+      const { apiClient } = await import("../src/services/apiClient.ts");
+      const res = await apiClient.delete("/api/cases/CASE-1/legal/provisions/CLM-1");
+      assert.deepEqual(res, {});
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("apiClient handles 200 OK with empty body gracefully", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+      });
+
+      const { apiClient } = await import("../src/services/apiClient.ts");
+      const res = await apiClient.post("/api/cases/CASE-1/empty-action");
+      assert.deepEqual(res, {});
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("apiClient handles non-JSON plain text error response", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => ({
+        ok: false,
+        status: 500,
+        headers: new Headers({ "content-type": "text/plain" }),
+        text: async () => "Internal server failure in upstream database.",
+      });
+
+      const { apiClient, ApiError } = await import("../src/services/apiClient.ts");
+      await assert.rejects(
+        async () => {
+          await apiClient.get("/api/failing-endpoint");
+        },
+        (err) => {
+          assert.ok(err instanceof ApiError);
+          assert.equal(err.status, 500);
+          assert.equal(err.message, "Internal server failure in upstream database.");
+          assert.equal(err.details, "Internal server failure in upstream database.");
+          return true;
+        }
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("apiClient handles non-JSON HTML error response (e.g. 502 Bad Gateway)", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => ({
+        ok: false,
+        status: 502,
+        headers: new Headers({ "content-type": "text/html" }),
+        text: async () => "<html><body>502 Bad Gateway</body></html>",
+      });
+
+      const { apiClient, ApiError } = await import("../src/services/apiClient.ts");
+      await assert.rejects(
+        async () => {
+          await apiClient.get("/api/gateway-down");
+        },
+        (err) => {
+          assert.ok(err instanceof ApiError);
+          assert.equal(err.status, 502);
+          assert.equal(err.message, "<html><body>502 Bad Gateway</body></html>");
+          return true;
+        }
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("apiClient.delete handles 404 ApiError when mapping does not exist", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => ({
+        ok: false,
+        status: 404,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ detail: "Mapping 'CLM-MISSING' not found in case 'CASE-1'." }),
+      });
+
+      const { apiClient, ApiError } = await import("../src/services/apiClient.ts");
+      await assert.rejects(
+        async () => {
+          await apiClient.delete("/api/cases/CASE-1/legal/provisions/CLM-MISSING");
+        },
+        (err) => {
+          assert.ok(err instanceof ApiError);
+          assert.equal(err.status, 404);
+          assert.ok(err.message.includes("Mapping 'CLM-MISSING' not found"));
+          return true;
+        }
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  // =========================================================================
+  // Examiner Identity Utility Tests
+  // =========================================================================
+
+  test("examiner identity utility: getExaminerId returns default EXAMINER-1 when storage is empty", async () => {
+    const { getExaminerId, DEFAULT_EXAMINER_ID } = await import("../src/services/examiner.ts");
+    assert.equal(getExaminerId(), DEFAULT_EXAMINER_ID);
+    assert.equal(DEFAULT_EXAMINER_ID, "EXAMINER-1");
+  });
+
+  test("examiner identity utility: setExaminerId, getExaminerId, and clearExaminerId manage persisted identity", async () => {
+    const storageMap = {};
+    const originalLocalStorage = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (key) => storageMap[key] || null,
+      setItem: (key, val) => { storageMap[key] = String(val); },
+      removeItem: (key) => { delete storageMap[key]; },
+    };
+
+    try {
+      const {
+        getExaminerId,
+        setExaminerId,
+        clearExaminerId,
+        EXAMINER_ID_STORAGE_KEY,
+        DEFAULT_EXAMINER_ID,
+      } = await import("../src/services/examiner.ts");
+
+      assert.equal(getExaminerId(), DEFAULT_EXAMINER_ID);
+
+      setExaminerId("EXAMINER-SPECIALIST-99");
+      assert.equal(storageMap[EXAMINER_ID_STORAGE_KEY], "EXAMINER-SPECIALIST-99");
+      assert.equal(getExaminerId(), "EXAMINER-SPECIALIST-99");
+
+      clearExaminerId();
+      assert.equal(storageMap[EXAMINER_ID_STORAGE_KEY], undefined);
+      assert.equal(getExaminerId(), DEFAULT_EXAMINER_ID);
+    } finally {
+      globalThis.localStorage = originalLocalStorage;
+    }
+  });
+
+  test("examiner identity utility: getExaminerHeaders attaches X-Examiner-Id header", async () => {
+    const { getExaminerHeaders, EXAMINER_HEADER_NAME } = await import("../src/services/examiner.ts");
+    const headers = getExaminerHeaders("EXAMINER-AUDIT-1");
+    assert.equal(headers[EXAMINER_HEADER_NAME], "EXAMINER-AUDIT-1");
+    assert.equal(EXAMINER_HEADER_NAME, "X-Examiner-Id");
+  });
+
+  test("examiner identity utility: withExaminerHeaders merges examiner header with existing headers", async () => {
+    const { withExaminerHeaders } = await import("../src/services/examiner.ts");
+    const merged = withExaminerHeaders({ "X-Custom": "test-val" }, "EXAMINER-CUSTOM");
+    assert.equal(merged["X-Examiner-Id"], "EXAMINER-CUSTOM");
+    assert.equal(merged["X-Custom"], "test-val");
+  });
+
+  test("examiner identity utility: isProductionAuthError detects production fail-closed 403", async () => {
+    const { isProductionAuthError } = await import("../src/services/examiner.ts");
+    const prodError = {
+      status: 403,
+      message: "Header-based examiner authentication is disabled in production environments. An authenticated identity provider is required.",
+    };
+    const genericForbidden = {
+      status: 403,
+      message: "Access forbidden.",
+    };
+    const notFound = {
+      status: 404,
+      message: "Not found.",
+    };
+
+    assert.equal(isProductionAuthError(prodError), true);
+    assert.equal(isProductionAuthError(genericForbidden), false);
+    assert.equal(isProductionAuthError(notFound), false);
+    assert.equal(isProductionAuthError(null), false);
+  });
+
+  test("examiner identity utility: formatExaminerError formats production 403 and 401 with appropriate messages", async () => {
+    const { formatExaminerError, PRODUCTION_AUTH_NOTICE } = await import("../src/services/examiner.ts");
+    const prodError = {
+      status: 403,
+      message: "Header-based examiner authentication is disabled in production environments. An authenticated identity provider is required.",
+    };
+    const authError = {
+      status: 401,
+      message: "Authentication required: Examiner identity must be provided.",
+    };
+
+    assert.equal(formatExaminerError(prodError), PRODUCTION_AUTH_NOTICE);
+    assert.equal(formatExaminerError(authError), "Authentication required: Please specify an examiner identifier.");
+  });
+
+  test("mutation workflow: attaches X-Examiner-Id on POST, PUT, DELETE mutation requests", async () => {
+    const originalFetch = globalThis.fetch;
+    const capturedRequests = [];
+    try {
+      globalThis.fetch = async (url, options) => {
+        capturedRequests.push({
+          url: String(url),
+          method: options?.method,
+          headers: options?.headers,
+        });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ success: true }),
+        };
+      };
+
+      const { apiClient, withExaminerHeaders } = await import("../src/services/apiClient.ts");
+
+      // 1. Create mapping (POST)
+      await apiClient.post(
+        "/api/cases/CASE-1/legal/provisions",
+        { legalId: "LEG-BSA-SEC-63" },
+        undefined,
+        undefined,
+        15000,
+        withExaminerHeaders(undefined, "EXAMINER-AUTO")
+      );
+
+      // 2. Update evaluation (PUT)
+      await apiClient.put(
+        "/api/cases/CASE-1/legal/provisions/CLM-1/elements/BSA-65B-4-A",
+        { assessmentStatus: "SUPPORTED" },
+        undefined,
+        undefined,
+        15000,
+        withExaminerHeaders(undefined, "EXAMINER-AUTO")
+      );
+
+      // 3. Link evidence (POST)
+      await apiClient.post(
+        "/api/cases/CASE-1/legal/provisions/CLM-1/elements/BSA-65B-4-A/evidence",
+        { evidenceId: "EV_1" },
+        undefined,
+        undefined,
+        15000,
+        withExaminerHeaders(undefined, "EXAMINER-AUTO")
+      );
+
+      // 4. Unlink evidence (DELETE)
+      await apiClient.delete(
+        "/api/cases/CASE-1/legal/provisions/CLM-1/elements/BSA-65B-4-A/evidence/LNK-1",
+        undefined,
+        undefined,
+        15000,
+        withExaminerHeaders(undefined, "EXAMINER-AUTO")
+      );
+
+      // 5. Delete mapping (DELETE)
+      await apiClient.delete(
+        "/api/cases/CASE-1/legal/provisions/CLM-1",
+        { archive_only: false },
+        undefined,
+        15000,
+        withExaminerHeaders(undefined, "EXAMINER-AUTO")
+      );
+
+      assert.equal(capturedRequests.length, 5);
+      for (const req of capturedRequests) {
+        assert.equal(
+          req.headers["X-Examiner-Id"],
+          "EXAMINER-AUTO",
+          `Expected X-Examiner-Id on ${req.method} ${req.url}`
+        );
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

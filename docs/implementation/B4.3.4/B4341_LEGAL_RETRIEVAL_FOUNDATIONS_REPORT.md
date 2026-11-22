@@ -3,7 +3,7 @@
 **Milestone**: B4.3.4.1 — Legal Retrieval Foundations
 **Date**: November 22, 2026
 **Status**: COMPLETE
-**Architecture Reference**: [B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md](../architecture/B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md)
+**Architecture Reference**: [B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md](../../architecture/B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md)
 
 ---
 

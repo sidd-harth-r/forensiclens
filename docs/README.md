@@ -38,18 +38,38 @@ The Indian Legal Provision Mapping Subsystem correlates forensic indicators with
 ### Architecture
 - [B4.3.1-R Legal Architecture Corrections & Implementation Blueprint](architecture/B431R_LEGAL_ARCHITECTURE_AND_IMPLEMENTATION_BLUEPRINT.md): 4-pillar hybrid legal mapping architecture covering statutory hierarchy, chronological applicability, and retrieval boundaries.
 - [B4.3.4 Hybrid Legal Retrieval Architecture Specification](architecture/B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md): Authoritative architectural blueprint covering exact citation lookup, standalone FTS5 lexical discovery, dense vector retrieval, Reciprocal Rank Fusion (RRF $k=60$), cross-encoder reranking, and temporal status assessment.
+- [B4.3.5 Legal API Integration Specification](architecture/B435_LEGAL_API_INTEGRATION_SPECIFICATION.md): Authoritative architectural contract and API endpoints for legal exact citation resolution, hybrid discovery, temporal status gating, and case-scoped legal mapping.
 
 ### Implementation Milestone Reports
+
+#### Foundations (`docs/implementation/`)
 - [B4.3.2 Curated Statutory Corpus & Versioned Ingestion Implementation Report](implementation/B432_STATUTORY_CORPUS_IMPLEMENTATION_REPORT.md): Source-verified 8-provision statutory corpus with SHA-256 provenance hashes, idempotent database importer, enhanced relational schema, and temporal versioning metadata.
 - [B4.3.3 Local LLM Provider Implementation Report](implementation/B433_LOCAL_LLM_PROVIDER_IMPLEMENTATION_REPORT.md): Offline `LlamaCppProvider` integration, deterministic `FakeLLMProvider` double, local model artifact verification, and end-to-end FastAPI integration.
-- [B4.3.4.1 Legal Retrieval Foundations Report](implementation/B4341_LEGAL_RETRIEVAL_FOUNDATIONS_REPORT.md): Relational legal knowledge base (`legal_kb.db`), idempotent corpus importer, standalone FTS5 virtual table, transactional synchronization, and CTE set-difference parity checks.
-- [B4.3.4.2 Lexical & Exact Citation Retrieval Report](implementation/B4342_LEXICAL_EXACT_RETRIEVAL_REPORT.md): Deterministic parameterized SQL citation resolution, alias normalization, FTS5 lexical queries, temporal chronology assessment, and structural separation of exact matches from discovery candidates.
-- [B4.3.4.3 Hybrid Legal Retrieval Engine Report](implementation/B4343_HYBRID_RETRIEVAL_IMPLEMENTATION_REPORT.md): Offline global ChromaDB vector store, closed-set indexing of curated provisions, cosine similarity semantics, RRF candidate fusion, and cross-encoder reranking.
-- [B4.3.4.4 Temporal & Version Gating Implementation Report](implementation/B4344_TEMPORAL_VERSION_GATING_IMPLEMENTATION_REPORT.md): Deterministic statutory chronology assessment, six-state temporal classification, transitional boundary handling (ULQ-001/ULQ-002), exact date boundaries, and factual explanation reporting.
-- [B4.3.4.4-R Temporal Correction Review Report](implementation/B4344_TEMPORAL_CORRECTION_REVIEW_REPORT.md): In-depth review report detailing the targeted corrections to the temporal gating engine: historical judicial invalidation reference-date sensitivity, BNSS s. 531(2)(a) contradictory transitional input handling, ISO calendar validation, and two-judge bench corrections.
-- [B4.3.4.5 Legal Hybrid Retrieval Validation & Evaluation Implementation Report](implementation/B4345_LEGAL_RETRIEVAL_VALIDATION_EVALUATION_IMPLEMENTATION_REPORT.md): Reproducible validation and evaluation framework for Indian statutory retrieval, 25-query grounded benchmark dataset, multi-stage retrieval metrics (Recall, Precision, MRR, nDCG), exact citation isolation verification, degraded-mode resilience analysis, and automated Markdown/JSON reporting.
-- [B4.3.4.5-R Legal Hybrid Retrieval Evaluation Review Report](implementation/B4345_EVALUATION_CORRECTION_REVIEW_REPORT.md): Independent review corrections establishing strict metric separation between exact citation lookup and discovery ranking, ground-truth benchmark adjustments (EVAL-Q15/EVAL-Q17), candidate deduplication IR guarantees, denominator semantics for out-of-corpus specificity, Pydantic extra='forbid' validation, and hermetic test-double disclosures.
-- [B4.3.4.5-R Final Independent Verification Report](implementation/B4345_FINAL_VERIFICATION_REPORT.md): Final source-level verification resolving semantic-stage metrics, hybrid vs lexical performance factors, no-match specificity sample counting, implementation contracts, and report consistency.
+
+#### Milestone B4.3.4 — Hybrid Legal Retrieval Engine (`docs/implementation/B4.3.4/`)
+- [B4.3.4.1 Legal Retrieval Foundations Report](implementation/B4.3.4/B4341_LEGAL_RETRIEVAL_FOUNDATIONS_REPORT.md): Relational legal knowledge base (`legal_kb.db`), idempotent corpus importer, standalone FTS5 virtual table, transactional synchronization, and CTE set-difference parity checks.
+- [B4.3.4.2 Lexical & Exact Citation Retrieval Report](implementation/B4.3.4/B4342_LEXICAL_EXACT_RETRIEVAL_REPORT.md): Deterministic parameterized SQL citation resolution, alias normalization, FTS5 lexical queries, temporal chronology assessment, and structural separation of exact matches from discovery candidates.
+- [B4.3.4.3 Hybrid Legal Retrieval Engine Report](implementation/B4.3.4/B4343_HYBRID_RETRIEVAL_IMPLEMENTATION_REPORT.md): Offline global ChromaDB vector store, closed-set indexing of curated provisions, cosine similarity semantics, RRF candidate fusion, and cross-encoder reranking.
+- [B4.3.4.4 Temporal & Version Gating Implementation Report](implementation/B4.3.4/B4344_TEMPORAL_VERSION_GATING_IMPLEMENTATION_REPORT.md): Deterministic statutory chronology assessment, six-state temporal classification, transitional boundary handling (ULQ-001/ULQ-002), exact date boundaries, and factual explanation reporting.
+- [B4.3.4.4-R Temporal Correction Review Report](implementation/B4.3.4/B4344_TEMPORAL_CORRECTION_REVIEW_REPORT.md): In-depth review report detailing the targeted corrections to the temporal gating engine: historical judicial invalidation reference-date sensitivity, BNSS s. 531(2)(a) contradictory transitional input handling, ISO calendar validation, and two-judge bench corrections.
+- [B4.3.4.5 Legal Hybrid Retrieval Validation & Evaluation Implementation Report](implementation/B4.3.4/B4345_LEGAL_RETRIEVAL_VALIDATION_EVALUATION_IMPLEMENTATION_REPORT.md): Reproducible validation and evaluation framework for Indian statutory retrieval, 25-query grounded benchmark dataset, multi-stage retrieval metrics (Recall, Precision, MRR, nDCG), exact citation isolation verification, degraded-mode resilience analysis, and automated Markdown/JSON reporting.
+- [B4.3.4.5-R Legal Hybrid Retrieval Evaluation Review Report](implementation/B4.3.4/B4345_EVALUATION_CORRECTION_REVIEW_REPORT.md): Independent review corrections establishing strict metric separation between exact citation lookup and discovery ranking, ground-truth benchmark adjustments (EVAL-Q15/EVAL-Q17), candidate deduplication IR guarantees, denominator semantics for out-of-corpus specificity, Pydantic extra='forbid' validation, and hermetic test-double disclosures.
+- [B4.3.4.5-R Final Independent Verification Report](implementation/B4.3.4/B4345_FINAL_VERIFICATION_REPORT.md): Final source-level verification resolving semantic-stage metrics, hybrid vs lexical performance factors, no-match specificity sample counting, implementation contracts, and report consistency.
+
+#### Milestone B4.3.5 — Legal Backend API Integration (`docs/implementation/B4.3.5/`)
+- [B4.3.5.1 Legal Exact Citation API Implementation Report](implementation/B4.3.5/B4351_LEGAL_EXACT_CITATION_API_IMPLEMENTATION_REPORT.md): Deterministic legal exact citation resolution API, query parameter normalization, temporal status evaluation, and zero-match handling.
+- [B4.3.5.2 Legal Discovery & Temporal API Implementation Report](implementation/B4.3.5/B4352_LEGAL_DISCOVERY_AND_TEMPORAL_API_IMPLEMENTATION_REPORT.md): Hybrid legal provision discovery, FTS5 lexical and semantic vector retrieval with RRF fusion, cross-encoder reranking, and global provision details.
+- [B4.3.5.3 Case Legal Mapping Implementation Report](implementation/B4.3.5/B4353_CASE_LEGAL_MAPPING_IMPLEMENTATION_REPORT.md): Case-scoped statutory provision mapping, element evaluation updates, bidirectional evidence linking, and case legal status summary.
+
+#### Milestone B4.3.5.4 — Legal Frontend Integration (`docs/implementation/B4.3.5.4/`)
+- [B4.3.5.4 Legal Frontend Integration Audit](implementation/B4.3.5.4/B4354_LEGAL_FRONTEND_INTEGRATION_AUDIT.md): Comprehensive read-only audit and backend contract reconciliation across all 12 legal endpoints.
+- [B4.3.5.4 Phase 2 Step 1 Implementation Report](implementation/B4.3.5.4/B4354_PHASE2_STEP1_IMPLEMENTATION_REPORT.md): API client foundation enhancements, query parameter serialization, custom header support, and HTTP error normalization.
+- [B4.3.5.4 Phase 2 Step 2 Implementation Report](implementation/B4.3.5.4/B4354_PHASE2_STEP2_IMPLEMENTATION_REPORT.md): Centralized legal service layer, TypeScript models, examiner identity propagation, and hermetic unit test suite.
+- [B4.3.5.4 Phase 2 Step 3 Implementation Report](implementation/B4.3.5.4/B4354_PHASE2_STEP3_IMPLEMENTATION_REPORT.md): Specialized accessible UI components for provision search, element assessment, evidence linking, and confirmation dialogs.
+- [B4.3.5.4 Phase 2 Step 4 Implementation Report](implementation/B4.3.5.4/B4354_PHASE2_STEP4_IMPLEMENTATION_REPORT.md): Full LegalPage integration connecting active case context to the 12 typed backend endpoints, end-to-end integration tests, and fixture compatibility.
+
+### Evaluation
+- [B4.3.4.5 Legal Hybrid Retrieval Evaluation Report](evaluation/LEGAL_RETRIEVAL_EVALUATION_REPORT.md): Empirical benchmark report evaluating exact citation resolution, lexical search, dense vector retrieval, and cross-encoder reranking.
 
 ### Engineering & Hardening Notes
 
@@ -70,6 +90,7 @@ The Indian Legal Provision Mapping Subsystem correlates forensic indicators with
 
 - [Product Requirements Document (PRD v1.1)](PRD.md): Product scope, user personas, functional requirements, and technical constraints.
 - [System Architecture Specification](ARCHITECTURE.md): High-level system architecture, component topology, privacy gateway, and security model.
+- [Backend Architecture & API Specification](BACKEND.md): Python / FastAPI application backend architecture, package topology, database isolation model, and REST API endpoints.
 - [Database Schema Design](DATABASE.md): Per-case relational schema, SQLCipher configuration, entity relationships, and migrations.
 - [UI / UX Design System](DESIGN_SYSTEM.md): Forensic visual design language, accessibility standards, and investigative component hierarchy.
 - [Forensic Log Parsers Specification](PARSERS.md): Pluggable parser architecture, byte-offset tracking, and evidence persistence.

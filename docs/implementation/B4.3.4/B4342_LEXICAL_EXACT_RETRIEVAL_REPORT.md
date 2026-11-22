@@ -3,7 +3,7 @@
 **Milestone:** B4.3.4.2 — Lexical & Exact Citation Retrieval Service\
 **Date:** November 22, 2026\
 **Status:** COMPLETE (All 45 targeted and regression tests passing)\
-**Architecture Reference:** [B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md](../architecture/B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md)
+**Architecture Reference:** [B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md](../../architecture/B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md)
 
 ---
 
