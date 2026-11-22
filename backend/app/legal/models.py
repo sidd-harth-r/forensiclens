@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 LegalStatus = Literal["IN_FORCE", "REPEALED", "STRUCK_DOWN", "SUPERSEDED"]
 Classification = Literal[
@@ -361,3 +361,306 @@ class LegalIndexManifest(BaseModel):
     distance_metric: str = "cosine"
     indexed_document_count: int
     built_at: str
+
+
+# ---------------------------------------------------------------------------
+# Legal API Models (Milestone B4.3.5.1)
+# ---------------------------------------------------------------------------
+
+
+class CitationResolutionOutcome(str, Enum):
+    """Resolution outcomes for statutory citation parsing and lookup."""
+    RESOLVED = "RESOLVED"
+    AMBIGUOUS = "AMBIGUOUS"
+    UNRESOLVED = "UNRESOLVED"
+
+
+class CitationResolveRequest(BaseModel):
+    """Request payload for statutory citation resolution."""
+    raw_query: Optional[str] = Field(default=None, description="Statutory citation string, e.g. 'Section 66C IT Act' or 'BSA 63'")
+    citation: Optional[str] = Field(default=None, description="Alternative field name for statutory citation string")
+
+    @model_validator(mode="after")
+    def validate_query_present(self) -> CitationResolveRequest:
+        q = (self.raw_query or self.citation or "").strip()
+        if not q:
+            raise ValueError("Citation query string must not be empty. Provide 'raw_query' or 'citation'.")
+        return self
+
+    @property
+    def query_text(self) -> str:
+        return (self.raw_query or self.citation or "").strip()
+
+
+class ResolvedProvisionMetadata(BaseModel):
+    """Complete statutory metadata, versioning, provenance, and elements for a resolved citation."""
+    legal_id: str
+    act_name: str
+    act: str
+    section_number: str
+    section: str
+    matched_section: str
+    matched_subsection: Optional[str] = None
+    matched_alias: str
+    canonical_act: str
+    title: str
+    text: str
+    status: str
+    classification: str
+    effective_from: Optional[str] = None
+    effective_to: Optional[str] = None
+    statutory_version: str = "1.0"
+    corpus_version: str = "2026.1.0"
+    enactment_date: Optional[str] = None
+    commencement_notification: Optional[str] = None
+    source_uri: str
+    source_hash: str
+    source_doc_id: str
+    source_title: Optional[str] = None
+    source_document_sha256: Optional[str] = None
+    superseded_by_legal_id: Optional[str] = None
+    elements: List[LegalElementResult] = Field(default_factory=list)
+    judicial_status: str = "VALID"
+    judicial_invalidation_note: Optional[str] = None
+    savings_provisions_note: Optional[str] = None
+
+
+class CitationResolveResponse(BaseModel):
+    """Response returned by POST /api/legal/resolve."""
+    raw_query: str
+    outcome: CitationResolutionOutcome
+    is_exact_match: bool
+    is_ambiguous: bool
+    matched_alias: Optional[str] = None
+    canonical_act: Optional[str] = None
+    matched_section: Optional[str] = None
+    matched_subsection: Optional[str] = None
+    ambiguity_candidates: List[str] = Field(default_factory=list)
+    resolved_provision: Optional[ResolvedProvisionMetadata] = None
+    explanation: str
+
+
+class LegalProvisionSummary(BaseModel):
+    """Summary item for curated legal provision listing."""
+    legal_id: str
+    act: str
+    section: str
+    title: str
+    status: str
+    classification: str
+    effective_from: Optional[str] = None
+    effective_to: Optional[str] = None
+    statutory_version: str
+    corpus_version: str
+    elements_count: int
+    source_uri: str
+    source_hash: str
+    superseded_by_legal_id: Optional[str] = None
+
+
+LegalProvisionListItem = LegalProvisionSummary
+
+
+class LegalProvisionListResponse(BaseModel):
+    """Response returned by GET /api/legal/provisions."""
+    total: int
+    limit: int
+    offset: int
+    provisions: List[LegalProvisionSummary]
+
+
+class LegalProvisionDetailResponse(BaseModel):
+    """Complete provision detail response returned by GET /api/legal/provisions/{legal_id}."""
+    legal_id: str
+    act: str
+    section: str
+    title: str
+    text: str
+    status: str
+    classification: str
+    statutory_version: str
+    corpus_version: str
+    effective_from: Optional[str] = None
+    effective_to: Optional[str] = None
+    enactment_date: Optional[str] = None
+    commencement_notification: Optional[str] = None
+    source_uri: str
+    source_hash: str
+    source_doc_id: str
+    source_title: Optional[str] = None
+    source_document_sha256: Optional[str] = None
+    superseded_by_legal_id: Optional[str] = None
+    judicial_status: str = "VALID"
+    judicial_invalidation_note: Optional[str] = None
+    savings_provisions_note: Optional[str] = None
+    elements: List[LegalElementResult] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Legal API Models (Milestone B4.3.5.2)
+# ---------------------------------------------------------------------------
+
+
+class TemporalAssessmentRequest(BaseModel):
+    """Request payload for standalone statutory chronology assessment."""
+    legal_id: str = Field(..., description="Canonical legal ID, e.g. LEG-ITACT-SEC-66A")
+    proceeding_date: Optional[str] = Field(default=None, description="ISO date of the proceeding (YYYY-MM-DD)")
+    conduct_date: Optional[str] = Field(default=None, description="ISO date of the alleged conduct (YYYY-MM-DD)")
+    proceeding_institution_date: Optional[str] = Field(default=None, description="ISO date of proceeding institution (YYYY-MM-DD)")
+    pending_at_commencement: Optional[bool] = Field(
+        default=None,
+        description="Whether an inquiry, investigation, or trial was verified pending immediately before 2024-07-01 under BNSS Section 531(2)(a).",
+    )
+    proceeding_type: Optional[ProceedingType] = Field(default=None, description="INVESTIGATION, TRIAL, INQUIRY")
+    evidentiary_context: Optional[EvidentiaryContext] = Field(
+        default=None,
+        description="Investigatory context for provenance and audit trails; does not independently determine statutory chronology.",
+    )
+
+    @field_validator("conduct_date", "proceeding_date", "proceeding_institution_date")
+    @classmethod
+    def validate_iso_dates(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        parsed = parse_iso_date(v, field_name="date")
+        return parsed.isoformat() if parsed else None
+
+
+class TemporalAssessmentResponse(BaseModel):
+    """Response returned by POST /api/legal/temporal-assessment."""
+    legal_id: str
+    status: TemporalAssessmentStatus
+    explanation: str
+    unresolved_facts: List[str] = Field(default_factory=list)
+    judicial_status: str = "VALID"
+    judicial_invalidation_note: Optional[str] = None
+    savings_provisions_note: Optional[str] = None
+    disclaimer: str = (
+        "Statutory chronology assessment only. Does not determine legal applicability, "
+        "evidentiary admissibility, or the outcome of any case."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Case-Specific Legal Mapping Models (Milestone B4.3.5.3)
+# ---------------------------------------------------------------------------
+
+
+class CaseLegalElementItem(BaseModel):
+    """Decomposed statutory element evaluation within a case."""
+    elementId: str
+    elementKey: str
+    name: str
+    description: str
+    covered: bool
+    assessmentStatus: Literal["SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE", "NOT_ASSESSED"]
+    notes: Optional[str] = None
+    category: str
+    requiresHumanJudgment: bool
+    ordinal: int = 1
+    evidenceCount: int = 0
+
+
+class CaseLegalProvisionItem(BaseModel):
+    """Statutory provision mapped to a specific forensic case."""
+    provisionId: str
+    mappingId: str
+    legalVersionId: str
+    corpusVersion: str
+    act: str
+    section: str
+    title: str
+    description: str
+    legalStatus: str  # Official statutory publication status
+    caseTemporalStatus: Optional[TemporalAssessmentStatus] = None
+    temporalProceedingDate: Optional[str] = None
+    temporalProceedingType: Optional[str] = None
+    temporalConductDate: Optional[str] = None
+    temporalProceedingInstitutionDate: Optional[str] = None
+    temporalPendingAtCommencement: Optional[bool] = None
+    temporalExplanation: Optional[str] = None
+    temporalUnresolvedFacts: List[str] = Field(default_factory=list)
+    relevanceScore: Optional[float] = None
+    coverageSummary: str = ""
+    caveatNotes: str = ""
+    lastReviewed: str
+    mappingSource: Literal["MANUAL_EXAMINER", "DISCOVERY_CANDIDATE"]
+    mappingStatus: Literal["ACTIVE", "ARCHIVED"] = "ACTIVE"
+    elements: List[CaseLegalElementItem] = Field(default_factory=list)
+
+
+class CaseLegalProvisionListResponse(BaseModel):
+    """Response returned by GET /api/cases/{case_id}/legal/provisions."""
+    caseId: str
+    provisions: List[CaseLegalProvisionItem]
+    totalCount: int
+
+
+class CreateCaseLegalMappingRequest(BaseModel):
+    """Request payload to map a statutory provision to a case."""
+    legalId: str = Field(..., description="Canonical legal ID in legal_kb.db, e.g. LEG-BSA-SEC-63")
+    legalVersionId: Optional[str] = Field(
+        default=None,
+        description="Statutory version. If omitted, resolved from legal_kb.db. Never assumes '1.0'."
+    )
+    relevanceScore: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    coverageSummary: Optional[str] = ""
+    caveatNotes: Optional[str] = ""
+    mappingSource: Literal["MANUAL_EXAMINER", "DISCOVERY_CANDIDATE"] = "MANUAL_EXAMINER"
+
+    # Canonical temporal inputs
+    proceedingDate: Optional[str] = None
+    proceedingType: Optional[ProceedingType] = None
+    conductDate: Optional[str] = None
+    proceedingInstitutionDate: Optional[str] = None
+    pendingAtCommencement: Optional[bool] = Field(
+        default=None,
+        description="Whether proceeding was verified pending immediately before 2024-07-01 under BNSS Section 531(2)(a).",
+    )
+    transitionalFacts: Dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("conductDate", "proceedingDate", "proceedingInstitutionDate")
+    @classmethod
+    def validate_dates(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        parsed = parse_iso_date(v, field_name="date")
+        return parsed.isoformat() if parsed else None
+
+
+class UpdateElementEvaluationRequest(BaseModel):
+    """Request payload to update human examiner evaluation of an element."""
+    assessmentStatus: Literal["SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE", "NOT_ASSESSED"]
+    assessmentNotes: Optional[str] = ""
+
+
+class LinkElementEvidenceRequest(BaseModel):
+    """Request payload to ground an element evaluation in case evidence or claims."""
+    evidenceId: str = Field(..., description="ID of the evidence file in the case")
+    claimId: Optional[str] = None
+    eventId: Optional[str] = None
+    rawRecordId: Optional[str] = None
+    role: Literal["SUPPORTING", "CONTRADICTING", "CONTEXTUAL"] = "SUPPORTING"
+    relevanceExplanation: Optional[str] = ""
+
+
+class CaseLegalElementEvidenceItem(BaseModel):
+    """Grounding link between an element evaluation and case evidence."""
+    linkId: str
+    caseId: str
+    evaluationId: str
+    evidenceId: str
+    claimId: Optional[str] = None
+    eventId: Optional[str] = None
+    rawRecordId: Optional[str] = None
+    role: str
+    relevanceExplanation: str
+    createdAt: str
+    createdBy: str
+
+
+class CaseLegalSuggestionListResponse(BaseModel):
+    """Response returned by POST /api/cases/{case_id}/legal/suggest."""
+    caseId: str
+    suggestions: List[CaseLegalProvisionItem]
+    totalCount: int

@@ -1085,8 +1085,8 @@ class TestManifestCompletenessAndErrors:
         with pytest.raises(ManifestMalformedError):
             store.get_manifest()
 
-    def test_service_degrades_gracefully_on_manifest_error(self, temp_chroma_dir, fake_embedding_model):
-        """Service catches LegalIndexError (e.g. ManifestMalformedError) and gracefully degrades to lexical."""
+    def test_service_propagates_manifest_malformed_error(self, temp_chroma_dir, fake_embedding_model):
+        """Service propagates ManifestMalformedError as an operational error rather than falling back to lexical."""
         store = LegalVectorStore(chroma_dir=temp_chroma_dir, embedding_model=fake_embedding_model)
         client = store._get_client()
         client.create_collection(
@@ -1099,10 +1099,8 @@ class TestManifestCompletenessAndErrors:
             embedding_model=fake_embedding_model,
         )
 
-        resp = service.retrieve(LegalRetrievalRequest(raw_query="admissibility of electronic records"))
-        assert resp.provenance["semantic_retrieval_executed"] is False
-        assert any("manifest" in r.lower() for r in resp.provenance["degraded_reasons"])
-        assert len(resp.discovery_candidates) >= 1
+        with pytest.raises(ManifestMalformedError):
+            service.retrieve(LegalRetrievalRequest(raw_query="admissibility of electronic records"))
 
 
 # ===========================================================================

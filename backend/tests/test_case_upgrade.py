@@ -133,8 +133,8 @@ def test_dry_run_never_touches_the_original(v4_case):
     before = _sha256(v4_case["db"])
     report = upgrade_case_db(v4_case["db"], dry_run=True)
     assert report.verified, report.issues
-    assert report.applied_migrations == [5, 6]
-    assert (report.from_version, report.to_version) == (4, 6)
+    assert report.applied_migrations == [5, 6, 7]
+    assert (report.from_version, report.to_version) == (4, 7)
     assert report.backup is None
     assert _sha256(v4_case["db"]) == before
     assert _version(v4_case["db"]) == 4
@@ -151,9 +151,10 @@ def test_upgrade_backs_up_migrates_and_preserves_data(v4_case):
     report = upgrade_case_db(db)
 
     assert report.verified, report.issues
-    assert report.applied_migrations == [5, 6]
-    assert _version(db) == 6
+    assert report.applied_migrations == [5, 6, 7]
+    assert _version(db) == 7
     assert "extraction_runs" in _tables(db)
+    assert "case_legal_mappings" in _tables(db)
 
     # Backup taken before migrating, still at v4, verified.
     backup = Path(report.backup.path)
@@ -223,12 +224,12 @@ def test_failing_migration_rolls_back_atomically(v4_case, tmp_path, monkeypatch)
 
 def test_restore_returns_database_to_backup_state(v4_case):
     report = upgrade_case_db(v4_case["db"])
-    assert _version(v4_case["db"]) == 6
+    assert _version(v4_case["db"]) == 7
 
     safety = restore_case_db(v4_case["db"], report.backup.path)
     assert _version(v4_case["db"]) == 4
     assert "extraction_runs" not in _tables(v4_case["db"])
-    assert Path(safety.path).is_file() and safety.schema_version == 6  # pre-restore state kept
+    assert Path(safety.path).is_file() and safety.schema_version == 7  # pre-restore state kept
 
     claims, total, _ = get_case_claims(CASE, data_dir=v4_case["cases_dir"])
     assert total == len(v4_case["claim_ids"])

@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 # Schema version corresponding to latest migration
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # Migration directory relative to this file
 _MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "migrations"
@@ -392,6 +392,119 @@ def _split_sql_statements(sql_text: str) -> list[str]:
     return statements
 
 
+# Composite unique indexes expected by Migration 007 to support composite foreign keys
+MIGRATION_007_COMPOSITE_INDEXES: dict[str, tuple[str, list[str]]] = {
+    "uq_cases_case_id": ("cases", ["case_id"]),
+    "uq_evidence_files_case_evidence": ("evidence_files", ["case_id", "evidence_id"]),
+    "uq_claims_case_claim": ("claims", ["case_id", "claim_id"]),
+    "uq_events_case_event": ("events", ["case_id", "event_id"]),
+    "uq_raw_records_case_raw": ("raw_records", ["case_id", "raw_record_id"]),
+}
+
+
+def verify_existing_indexes_for_migration_007(conn: sqlite3.Connection) -> None:
+    """
+    Verify the definitions of existing same-named indexes before migration 007 reuses them.
+    Rejects incompatible definitions (wrong table, non-unique, or wrong columns) with MigrationError.
+    """
+    for index_name, (expected_table, expected_cols) in MIGRATION_007_COMPOSITE_INDEXES.items():
+        row = conn.execute(
+            "SELECT tbl_name, sql FROM sqlite_master WHERE type = 'index' AND name = ?",
+            (index_name,),
+        ).fetchone()
+        if not row:
+            continue
+
+        actual_table = row[0]
+        if actual_table != expected_table:
+            raise MigrationError(
+                f"Incompatible pre-existing index '{index_name}': defined on table '{actual_table}', "
+                f"expected table '{expected_table}'."
+            )
+
+        # Check uniqueness via PRAGMA index_list
+        idx_list = conn.execute(f"PRAGMA index_list({expected_table})").fetchall()
+        matching_entry = None
+        for item in idx_list:
+            name_val = item[1] if isinstance(item, tuple) else item["name"]
+            if name_val == index_name:
+                matching_entry = item
+                break
+
+        if not matching_entry:
+            raise MigrationError(
+                f"Index '{index_name}' found in sqlite_master but not in PRAGMA index_list({expected_table})."
+            )
+
+        is_unique = (
+            matching_entry[2]
+            if isinstance(matching_entry, tuple)
+            else matching_entry["unique"]
+        )
+        if not is_unique:
+            raise MigrationError(
+                f"Incompatible pre-existing index '{index_name}' on table '{expected_table}': "
+                f"index is not UNIQUE."
+            )
+
+        # Check indexed columns in order via PRAGMA index_info
+        info_rows = conn.execute(f"PRAGMA index_info({index_name})").fetchall()
+        actual_cols = [
+            (r[2] if isinstance(r, tuple) else r["name"])
+            for r in info_rows
+        ]
+        if actual_cols != expected_cols:
+            raise MigrationError(
+                f"Incompatible pre-existing index '{index_name}' on table '{expected_table}': "
+                f"indexed columns {actual_cols} do not match expected {expected_cols}."
+            )
+
+
+def rollback_migration_007(conn: sqlite3.Connection) -> None:
+    """
+    Roll back migration 007 atomically.
+
+    Drops case legal tables, drops triggers, and drops ONLY the composite indexes
+    that were created by migration 007 (as recorded in case_legal_index_ownership).
+    Pre-existing compatible indexes are preserved.
+    Removes version 7 from schema_migrations.
+    """
+    if conn.in_transaction:
+        raise MigrationError("Cannot roll back migration 007 inside an existing transaction.")
+
+    applied = _get_applied_migrations(conn)
+    if 7 not in applied:
+        return
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DROP TRIGGER IF EXISTS trg_prevent_case_legal_audit_update")
+        conn.execute("DROP TRIGGER IF EXISTS trg_prevent_case_legal_audit_delete")
+        conn.execute("DROP TABLE IF EXISTS case_legal_audit_history")
+        conn.execute("DROP TABLE IF EXISTS case_legal_element_evidence")
+        conn.execute("DROP TABLE IF EXISTS case_legal_element_evaluations")
+        conn.execute("DROP TABLE IF EXISTS case_legal_mappings")
+
+        has_ownership_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'case_legal_index_ownership'"
+        ).fetchone()
+        if has_ownership_table:
+            owned_indexes = [
+                r[0]
+                for r in conn.execute("SELECT index_name FROM case_legal_index_ownership").fetchall()
+            ]
+            for idx in owned_indexes:
+                conn.execute(f"DROP INDEX IF EXISTS {idx}")
+            conn.execute("DROP TABLE IF EXISTS case_legal_index_ownership")
+
+        conn.execute("DELETE FROM schema_migrations WHERE version = 7")
+        conn.commit()
+    except Exception as e:
+        if conn.in_transaction:
+            conn.rollback()
+        raise MigrationError(f"Failed to roll back migration 007: {e}") from e
+
+
 def _apply_migration(
     conn: sqlite3.Connection, version: int, sql_path: Path
 ) -> None:
@@ -444,6 +557,17 @@ def _apply_migration(
                 raise MigrationError(
                     f"Failed to disable foreign keys before migration {version:03d}: {e}"
                 ) from e
+        else:
+            # Foreign-key enforcement check: Verify PRAGMA foreign_keys = ON before transaction start
+            fk_status = conn.execute("PRAGMA foreign_keys").fetchone()
+            if not fk_status or fk_status[0] != 1:
+                raise MigrationError(
+                    f"Cannot apply migration {version:03d}: PRAGMA foreign_keys must be ON before beginning migration transaction."
+                )
+
+        # Pre-migration verification for Migration 007: index ownership and definition checks
+        if version == 7:
+            verify_existing_indexes_for_migration_007(conn)
 
         # Begin an immediate exclusive transaction for atomic DDL + DML execution
         conn.execute("BEGIN IMMEDIATE")
@@ -746,6 +870,11 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
         "audit_records",
         "reports",
         "extraction_runs",
+        "case_legal_mappings",
+        "case_legal_element_evaluations",
+        "case_legal_element_evidence",
+        "case_legal_audit_history",
+        "case_legal_index_ownership",
     ]
 )
 

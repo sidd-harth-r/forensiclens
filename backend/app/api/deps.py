@@ -6,14 +6,22 @@ Enforces case isolation, identifier validation, and safe resource cleanup.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
-from typing import Generator
+from typing import Generator, Optional
 
-from fastapi import HTTPException, status
+from fastapi import Header, HTTPException, status
 
 from app.cases.database import close_case_db, open_case_db, open_case_db_readonly
-from app.config import SAFE_ID_REGEX, get_cases_dir
+from app.config import SAFE_ID_REGEX, get_cases_dir, get_legal_kb_path
+from app.legal.schema import get_legal_kb_connection
+
+
+def is_production_mode() -> bool:
+    """Return True if running in production mode where dev headers are strictly prohibited."""
+    env = os.environ.get("ENVIRONMENT", os.environ.get("FORENSICLENS_ENV", "development")).lower()
+    return env in ("production", "prod")
 
 
 def validate_identifier(ident: str, name: str = "identifier") -> str:
@@ -24,6 +32,44 @@ def validate_identifier(ident: str, name: str = "identifier") -> str:
             detail=f"Invalid {name} format: must be alphanumeric, hyphen, or underscore without path traversal.",
         )
     return ident
+
+
+def get_current_examiner(
+    x_examiner_id: Optional[str] = Header(default=None, alias="X-Examiner-Id"),
+) -> str:
+    """
+    Return the authenticated examiner principal ID.
+
+    SECURITY ARCHITECTURE & FAIL-CLOSED ENFORCEMENT:
+    - The current development-only `X-Examiner-Id` header mechanism is NOT production
+      authentication. It is strictly scoped to local testing and isolated development environments.
+    - Production operations are strictly fail-closed: When `is_production_mode()` is True,
+      this dependency rejects all caller-supplied identity headers with HTTP 403 Forbidden.
+    - Production deployments require an external authenticated identity provider (e.g.,
+      OIDC/OAuth2 proxy, mutual TLS, or verified gateway session) that authenticates the user
+      before request handling. Caller-controlled headers must never be trusted in production.
+    - Implicit fallbacks ('system', 'anonymous') are permanently disabled and raise
+      HTTP 401 Unauthorized or HTTP 400 Bad Request.
+    """
+    if not x_examiner_id or not x_examiner_id.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required: Examiner identity must be provided.",
+        )
+
+    if is_production_mode():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Header-based examiner authentication is disabled in production environments. An authenticated identity provider is required.",
+        )
+
+    examiner = validate_identifier(x_examiner_id.strip(), "examiner_id")
+    if examiner.lower() in ("system", "anonymous", "none"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Reserved or unauthenticated identity cannot be used for human examiner operations.",
+        )
+    return examiner
 
 
 def get_verified_case_dir(case_id: str) -> Path:
@@ -84,3 +130,29 @@ def get_readonly_case_connection(case_id: str) -> Generator[sqlite3.Connection, 
         yield conn
     finally:
         close_case_db(conn)
+
+
+def get_legal_db_connection() -> Generator[sqlite3.Connection, None, None]:
+    """
+    Open an isolated, read-only SQLite connection to the global legal knowledge base.
+
+    Guarantees query_only=ON so statutory corpus cannot be mutated during requests.
+    Raises 503 if database file does not exist, 500 on database error.
+    """
+    db_path = get_legal_kb_path()
+    if not db_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Legal knowledge base database not found at {db_path}.",
+        )
+    try:
+        conn = get_legal_kb_connection(db_path, read_only=True)
+    except sqlite3.DatabaseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to open legal knowledge base database: {exc}",
+        )
+    try:
+        yield conn
+    finally:
+        conn.close()

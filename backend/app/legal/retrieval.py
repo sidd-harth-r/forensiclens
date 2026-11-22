@@ -1339,12 +1339,12 @@ class LegalRetrievalService:
                     evidentiary_context=request.evidentiary_context,
                 )
                 semantic_retrieval_executed = True
-            except (LegalIndexError, ModelNotReadyError) as idx_err:
-                degraded_reasons.append(f"Semantic retrieval degraded: {idx_err}")
-                logger.info("Semantic retrieval degraded: %s", idx_err)
-            except Exception as exc:
-                degraded_reasons.append(f"Semantic retrieval error: {exc}")
-                logger.warning("Unexpected semantic retrieval error: %s", exc)
+            except LegalIndexNotBuiltError as not_built_err:
+                degraded_reasons.append(f"Semantic retrieval degraded: {not_built_err}")
+                logger.info("Semantic retrieval degraded (index not built): %s", not_built_err)
+            except ModelNotReadyError as model_err:
+                degraded_reasons.append(f"Semantic retrieval degraded: {model_err}")
+                logger.info("Semantic retrieval degraded (embedding model not ready): %s", model_err)
 
             # ---------------------------------------------------------------
             # Stage 4: Closed-Set Legal ID Validation

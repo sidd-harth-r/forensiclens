@@ -17,6 +17,7 @@ from app.api.timeline import router as timeline_router
 from app.api.sessions import router as sessions_router
 from app.api.retrieval import router as retrieval_router
 from app.api.claims import router as claims_router
+from app.api.legal import router as legal_router, case_router as case_legal_router
 from app.config import get_llm_settings
 from app.llm.factory import shutdown_llm_provider
 
@@ -65,6 +66,8 @@ app.include_router(timeline_router)
 app.include_router(sessions_router)
 app.include_router(retrieval_router)
 app.include_router(claims_router)
+app.include_router(legal_router)
+app.include_router(case_legal_router)
 
 
 @app.get("/health")
