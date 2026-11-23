@@ -33,6 +33,8 @@ export interface TimelineQueryParams {
   srcIp?: string;
   from?: string;
   to?: string;
+  order?: "ASC" | "DESC";
+  evidenceId?: string;
 }
 
 export interface PaginatedTimeline {

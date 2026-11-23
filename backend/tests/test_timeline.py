@@ -216,3 +216,35 @@ def test_timeline_provenance_and_no_filesystem_exposure(timeline_test_data):
     finally:
         close_case_db(conn)
 
+
+def test_timeline_descending_ordering(timeline_test_data):
+    """Timeline must support descending chronological ordering."""
+    conn = open_case_db(timeline_test_data["case_1_db"])
+    try:
+        res_desc = get_case_timeline(timeline_test_data["case_1_id"], order="DESC", conn=conn)
+        timestamps = [item.timestamp or item.timestampOriginal for item in res_desc.items]
+        assert timestamps == sorted(timestamps, reverse=True)
+        assert res_desc.items[0].timestampOriginal == "Jan 15 10:25:00"
+        assert res_desc.items[-1].timestampOriginal == "Jan 15 10:20:30"
+    finally:
+        close_case_db(conn)
+
+
+def test_timeline_evidence_id_filter(timeline_test_data):
+    """Timeline must filter events by evidence_id."""
+    conn = open_case_db(timeline_test_data["case_1_db"])
+    try:
+        ev_id = timeline_test_data["evidence_id"]
+        res = get_case_timeline(timeline_test_data["case_1_id"], evidence_id=ev_id, conn=conn)
+        assert res.total == 5
+        for item in res.items:
+            assert item.evidenceId == ev_id
+
+        # Nonexistent evidence ID
+        res_empty = get_case_timeline(timeline_test_data["case_1_id"], evidence_id="EV_NONEXISTENT", conn=conn)
+        assert res_empty.total == 0
+        assert len(res_empty.items) == 0
+    finally:
+        close_case_db(conn)
+
+

@@ -84,10 +84,12 @@ export function TimelinePage() {
 
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
   const [severityFilter, setSeverityFilter] = useState<Severity>("ALL");
+  const [orderFilter, setOrderFilter] = useState<"ASC" | "DESC">("ASC");
   // Deep links from Sessions pass ?user=…&src_ip=… to pre-filter the timeline
   const [searchParams] = useSearchParams();
   const [userFilter, setUserFilter] = useState(() => searchParams.get("user") ?? "");
   const [ipFilter, setIpFilter] = useState(() => searchParams.get("src_ip") ?? "");
+  const [evidenceIdFilter, setEvidenceIdFilter] = useState<string>("");
   const [fromTime, setFromTime] = useState("");
   const [toTime, setToTime] = useState("");
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(
@@ -113,8 +115,10 @@ export function TimelinePage() {
         severity: severityFilter !== "ALL" ? severityFilter : undefined,
         user: userFilter.trim() || undefined,
         srcIp: ipFilter.trim() || undefined,
+        evidenceId: evidenceIdFilter.trim() || undefined,
         from: fromTime.trim() || undefined,
         to: toTime.trim() || undefined,
+        order: orderFilter,
       });
       setPaginatedData(res);
     } catch (err) {
@@ -122,7 +126,7 @@ export function TimelinePage() {
     } finally {
       setLoading(false);
     }
-  }, [currentCase?.caseId, currentPage, typeFilter, severityFilter, userFilter, ipFilter, fromTime, toTime]);
+  }, [currentCase?.caseId, currentPage, typeFilter, severityFilter, userFilter, ipFilter, evidenceIdFilter, fromTime, toTime, orderFilter]);
 
   useEffect(() => {
     loadTimeline();
@@ -131,15 +135,17 @@ export function TimelinePage() {
   const handleResetFilters = () => {
     setTypeFilter("ALL");
     setSeverityFilter("ALL");
+    setOrderFilter("ASC");
     setUserFilter("");
     setIpFilter("");
+    setEvidenceIdFilter("");
     setFromTime("");
     setToTime("");
     setCurrentPage(1);
   };
 
-  const advancedCount = [userFilter, ipFilter, fromTime, toTime].filter((v) => v.trim()).length;
-  const activeFiltersCount = advancedCount + (typeFilter !== "ALL" ? 1 : 0) + (severityFilter !== "ALL" ? 1 : 0);
+  const advancedCount = [userFilter, ipFilter, evidenceIdFilter, fromTime, toTime].filter((v) => v.trim()).length;
+  const activeFiltersCount = advancedCount + (typeFilter !== "ALL" ? 1 : 0) + (severityFilter !== "ALL" ? 1 : 0) + (orderFilter !== "ASC" ? 1 : 0);
 
   const { items, total, page, pageSize, totalPages } = paginatedData;
 
@@ -213,6 +219,19 @@ export function TimelinePage() {
               }}
               options={SEVERITIES.map((s) => ({ value: s, label: s === "ALL" ? "All" : s.charAt(0) + s.slice(1).toLowerCase() }))}
             />
+            <Select
+              aria-label="Chronological sort order"
+              value={orderFilter}
+              onChange={(e) => {
+                setOrderFilter(e.target.value as "ASC" | "DESC");
+                setCurrentPage(1);
+              }}
+              wrapperClassName="w-auto"
+              className="w-40 font-mono text-xs"
+            >
+              <option value="ASC">Oldest first (ASC)</option>
+              <option value="DESC">Newest first (DESC)</option>
+            </Select>
             <Button
               variant={showAdvancedFilters || advancedCount > 0 ? "secondary" : "ghost"}
               size="sm"
@@ -246,8 +265,11 @@ export function TimelinePage() {
           {showAdvancedFilters && (
             <div
               id="timeline-advanced-filters"
-              className="grid grid-cols-1 gap-3 border-b border-border-subtle bg-surface-subtle px-3 py-3 sm:grid-cols-2 lg:grid-cols-4"
+              className="grid grid-cols-1 gap-3 border-b border-border-subtle bg-surface-subtle px-3 py-3 sm:grid-cols-2 lg:grid-cols-5"
             >
+              <Field label="Evidence ID / Artifact" htmlFor="tl-evidence">
+                <Input id="tl-evidence" placeholder="e.g. EV-AUTH-001" value={evidenceIdFilter} onChange={(e) => { setEvidenceIdFilter(e.target.value); setCurrentPage(1); }} className="font-mono text-xs" />
+              </Field>
               <Field label="User" htmlFor="tl-user">
                 <Input id="tl-user" placeholder="e.g. root" value={userFilter} onChange={(e) => { setUserFilter(e.target.value); setCurrentPage(1); }} className="font-mono text-xs" />
               </Field>

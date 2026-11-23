@@ -1,7 +1,7 @@
-import { apiClient, isApiMode } from "@/services/apiClient";
-import { FIXTURE_EVENTS } from "@/fixtures/events";
-import { PaginatedTimeline, TimelineItem, TimelineQueryParams } from "@/types/timeline";
-import { EventSeverity } from "@/types/event";
+import { apiClient, isApiMode } from "./apiClient.ts";
+import { FIXTURE_EVENTS } from "../fixtures/events.ts";
+import type { PaginatedTimeline, TimelineItem, TimelineQueryParams } from "../types/timeline.ts";
+import type { EventSeverity } from "../types/event.ts";
 
 export async function getTimeline(
   caseId?: string,
@@ -27,6 +27,8 @@ export async function getTimeline(
     if (params?.srcIp && params.srcIp.trim()) query.src_ip = params.srcIp.trim();
     if (params?.from && params.from.trim()) query.from = params.from.trim();
     if (params?.to && params.to.trim()) query.to = params.to.trim();
+    if (params?.order) query.order = params.order;
+    if (params?.evidenceId && params.evidenceId.trim()) query.evidence_id = params.evidenceId.trim();
 
     return await apiClient.get<PaginatedTimeline>(
       `/api/cases/${encodeURIComponent(caseId)}/timeline`,
@@ -65,14 +67,19 @@ export async function getTimeline(
     filtered = filtered.filter((e) => (e.timestampUtc || e.timestampOriginal || "") <= params.to!);
   }
 
-  // Sort chronologically
+  if (params?.evidenceId && params.evidenceId.trim()) {
+    filtered = filtered.filter((e) => e.evidenceId === params.evidenceId!.trim());
+  }
+
+  // Sort chronologically (ASC or DESC)
+  const isDesc = params?.order === "DESC";
   filtered.sort((a, b) => {
     const tA = a.timestampUtc || a.timestampOriginal || "";
     const tB = b.timestampUtc || b.timestampOriginal || "";
     if (tA === tB) {
-      return a.eventId.localeCompare(b.eventId);
+      return isDesc ? b.eventId.localeCompare(a.eventId) : a.eventId.localeCompare(b.eventId);
     }
-    return tA.localeCompare(tB);
+    return isDesc ? tB.localeCompare(tA) : tA.localeCompare(tB);
   });
 
   const page = params?.page || 1;

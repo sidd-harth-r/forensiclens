@@ -101,12 +101,14 @@ def get_case_timeline(
     src_ip: Optional[str] = Query(default=None, description="Filter by source IP"),
     from_time: Optional[str] = Query(default=None, alias="from", description="ISO start timestamp"),
     to_time: Optional[str] = Query(default=None, alias="to", description="ISO end timestamp"),
+    order: str = Query(default="ASC", description="Chronological sort order ('ASC' or 'DESC')"),
+    evidence_id: Optional[str] = Query(default=None, description="Filter by evidence file ID"),
     conn: sqlite3.Connection = Depends(get_case_connection),
 ) -> PaginatedTimelineResponse:
     """
     Retrieve chronologically reconstructed timeline items for the selected case.
 
-    Deterministic ordering: Primary by timestamp ASC, secondary by event_id ASC.
+    Deterministic ordering: Primary by timestamp ASC/DESC, secondary by event_id.
     """
     # Sanitize default values when called directly as Python function
     if not isinstance(page, int) or page < 1:
@@ -125,6 +127,10 @@ def get_case_timeline(
         from_time = None
     if not isinstance(to_time, str):
         to_time = None
+    if not isinstance(evidence_id, str):
+        evidence_id = None
+
+    order_dir = "DESC" if isinstance(order, str) and order.strip().upper() == "DESC" else "ASC"
 
     conditions = ["events.case_id = ?"]
     params: list = [case_id]
@@ -144,6 +150,10 @@ def get_case_timeline(
     if src_ip and src_ip.strip() and src_ip.upper() != "ALL":
         conditions.append("events.src_ip = ?")
         params.append(src_ip.strip())
+
+    if evidence_id and evidence_id.strip() and evidence_id.upper() != "ALL":
+        conditions.append("events.evidence_id = ?")
+        params.append(evidence_id.strip())
 
     if from_time:
         conditions.append("(events.timestamp_utc >= ? OR events.timestamp_original >= ?)")
@@ -168,7 +178,7 @@ def get_case_timeline(
         LEFT JOIN raw_records ON events.raw_record_id = raw_records.raw_record_id AND events.case_id = raw_records.case_id
         LEFT JOIN evidence_files ON events.evidence_id = evidence_files.evidence_id AND events.case_id = evidence_files.case_id
         {where_clause}
-        ORDER BY COALESCE(events.timestamp_utc, events.timestamp_original) ASC, events.event_id ASC
+        ORDER BY COALESCE(events.timestamp_utc, events.timestamp_original) {order_dir}, events.event_id {order_dir}
         LIMIT ? OFFSET ?
     """
     select_params = list(params) + [page_size, offset]
