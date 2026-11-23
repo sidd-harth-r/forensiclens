@@ -12,6 +12,7 @@ import { ClaimVerificationPage } from "@/pages/ClaimVerificationPage";
 import { InvestigationPage } from "@/pages/InvestigationPage";
 import { FindingsPage } from "@/pages/FindingsPage";
 import { LegalPage } from "@/pages/LegalPage";
+import { ReportsPage } from "@/pages/ReportsPage";
 import { AuditPage } from "@/pages/AuditPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
@@ -71,6 +72,10 @@ export const router = createBrowserRouter([
       {
         path: "legal",
         element: <LegalPage />,
+      },
+      {
+        path: "reports",
+        element: <ReportsPage />,
       },
       {
         path: "audit",
