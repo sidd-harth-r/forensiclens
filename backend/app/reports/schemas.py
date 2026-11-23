@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ReportFormat(str, Enum):
@@ -146,6 +146,13 @@ class GenerateReportRequest(BaseModel):
     title: Optional[str] = None
     investigation_id: Optional[str] = Field(None, alias="investigationId")
     examiner_name: Optional[str] = Field(None, alias="examinerName")
+
+    @field_validator("format", mode="before")
+    @classmethod
+    def _normalize_format(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            return v.strip().upper()
+        return v
 
 
 class ReportRecord(BaseModel):

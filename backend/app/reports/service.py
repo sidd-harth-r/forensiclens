@@ -1024,8 +1024,8 @@ def generate_and_persist_report(
     content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
     report_data.reproducibility.report_content_hash = content_hash
 
-    # Write exact file to disk
-    report_file_path.write_text(content, encoding="utf-8")
+    # Write exact UTF-8 bytes to disk (prevent Windows CRLF translation divergence)
+    report_file_path.write_bytes(content.encode("utf-8"))
 
     reproducibility_dict = report_data.reproducibility.model_dump(by_alias=True)
 
