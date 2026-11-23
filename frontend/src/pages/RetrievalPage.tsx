@@ -41,10 +41,10 @@ import { ApiError, isApiMode } from "@/services/apiClient";
 import { cn } from "@/lib/utils";
 
 const MODES: { id: RetrievalMode; label: string; icon: React.ReactNode; title: string }[] = [
+  { id: "KEYWORD_ONLY", label: "Keyword", icon: <FileText />, title: "SQLite FTS5 BM25 only — needs no model weights" },
   { id: "HYBRID_RERANKED", label: "Hybrid + rerank", icon: <Sparkles />, title: "Lexical + semantic, fused with RRF, then cross-encoder reranked" },
   { id: "HYBRID", label: "Hybrid", icon: <Layers />, title: "Lexical + semantic fused with Reciprocal Rank Fusion" },
   { id: "SEMANTIC_ONLY", label: "Semantic", icon: <Cpu />, title: "Dense embedding similarity only" },
-  { id: "KEYWORD_ONLY", label: "Keyword", icon: <FileText />, title: "SQLite FTS5 BM25 only — needs no model weights" },
 ];
 
 const EVENT_TYPES = ["ALL", "AUTH_FAILURE", "AUTH_SUCCESS", "INVALID_USER", "DISCONNECT"] as const;
@@ -92,7 +92,7 @@ export function RetrievalPage() {
 
   // Search form
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<RetrievalMode>("HYBRID_RERANKED");
+  const [mode, setMode] = useState<RetrievalMode>("KEYWORD_ONLY");
   const [topK, setTopK] = useState(10);
   const [lexicalCandidates, setLexicalCandidates] = useState(50);
   const [semanticCandidates, setSemanticCandidates] = useState(50);
