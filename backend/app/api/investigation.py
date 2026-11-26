@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.deps import get_case_connection, get_verified_case_dir, require_api_auth, validate_identifier
 from app.cases.database import close_case_db, get_case_db_path, open_case_db
 from app.config import get_cases_dir
+from app.investigation.hypotheses import HypothesesRequest, generate_competing_hypotheses
 from app.investigation.pipeline import run_local_investigation
 from app.jobs.manager import JobManager
 from app.retrieval.query_ir import QueryIR, compile_nl_to_query_ir, execute_query_ir
@@ -181,3 +182,13 @@ def compile_claim_slots_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Claim '{claim_id}' not found.")
     slots = VerificationCompiler().compile_claim_slots(conn, case_id, claim)
     return {"caseId": case_id, "claimId": claim_id, "slots": slots}
+
+
+@router.post("/hypotheses")
+def generate_hypotheses_endpoint(
+    case_id: str,
+    payload: Optional[HypothesesRequest] = None,
+    conn: sqlite3.Connection = Depends(get_case_connection),
+) -> dict[str, Any]:
+    """Generate ranked competing forensic hypotheses with mandatory counter-evidence (FR-39)."""
+    return generate_competing_hypotheses(conn, case_id, payload)

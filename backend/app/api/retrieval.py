@@ -12,14 +12,18 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_verified_case_dir, require_api_auth, validate_identifier
 from app.config import get_cases_dir
 from app.retrieval.embeddings import ModelNotReadyError
+from app.retrieval.graph import hybrid_graph_search
+from app.retrieval.multilingual import check_bge_m3_local_availability, multilingual_search
 from app.retrieval.schemas import (
     RetrievalIndexRequest,
     RetrievalIndexResponse,
+    RetrievalMode,
     RetrievalSearchRequest,
     RetrievalSearchResponse,
     RetrievalStatusResponse,
@@ -156,3 +160,61 @@ def search_case_evidence(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Search failed: {str(exc)}",
         )
+
+
+class GraphSearchRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    query: str = Field(..., min_length=1, max_length=1000)
+    mode: RetrievalMode = RetrievalMode.KEYWORD_ONLY
+    max_hops: int = Field(2, alias="maxHops", ge=1, le=4)
+    top_k: int = Field(10, alias="topK", ge=1, le=100)
+
+
+class MultilingualSearchRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    query: str = Field(..., min_length=1, max_length=1000)
+    mode: RetrievalMode = RetrievalMode.KEYWORD_ONLY
+    top_k: int = Field(10, alias="topK", ge=1, le=100)
+
+
+@router.post("/graph", summary="Entity-event graph + hybrid retrieval (FR-40)")
+def search_case_graph(
+    case_id: str,
+    payload: GraphSearchRequest,
+    orchestrator: RetrievalOrchestrator = Depends(get_retrieval_orchestrator),
+):
+    get_verified_case_dir(case_id)
+    return hybrid_graph_search(
+        get_cases_dir(),
+        case_id,
+        payload.query,
+        orchestrator=orchestrator,
+        mode=payload.mode,
+        max_hops=payload.max_hops,
+        top_k=payload.top_k,
+    )
+
+
+@router.get("/multilingual/status", summary="Check offline dense multilingual BGE-M3 readiness (FR-41)")
+def get_multilingual_status(case_id: str):
+    get_verified_case_dir(case_id)
+    return {"caseId": case_id, **check_bge_m3_local_availability()}
+
+
+@router.post("/multilingual", summary="Search using Hindi Devanagari or Hinglish forensic queries (FR-41)")
+def search_case_multilingual(
+    case_id: str,
+    payload: MultilingualSearchRequest,
+    orchestrator: RetrievalOrchestrator = Depends(get_retrieval_orchestrator),
+):
+    get_verified_case_dir(case_id)
+    return multilingual_search(
+        get_cases_dir(),
+        case_id,
+        payload.query,
+        orchestrator=orchestrator,
+        mode=payload.mode,
+        top_k=payload.top_k,
+    )
