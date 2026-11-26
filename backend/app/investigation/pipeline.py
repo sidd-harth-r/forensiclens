@@ -40,25 +40,25 @@ _INJECTION_HINT_RE = re.compile(
 )
 
 
-def _sanitize_untrusted_text(text: str, *, privacy_level: str = "L1") -> tuple[str, bool]:
+def _sanitize_untrusted_text(
+    text: str,
+    *,
+    privacy_level: str = "L1",
+    case_id: str = "INLINE",
+    case_dir: Optional[Path] = None,
+) -> tuple[str, bool]:
     """
-    Flag embedded instruction-like payloads and apply conservative L1 masking when
-    optional privacy gateway is not yet enabled for PII reduction before LLM prompt assembly.
+    Flag embedded instruction-like payloads and apply configured L0-L3 privacy gateway masking
+    prior to LLM prompt assembly.
     """
     injection_flagged = bool(_INJECTION_HINT_RE.search(text))
-    cleaned = text
-    # Try optional Phase 5 privacy gateway transparently when available
-    try:
-        from app.privacy.gateway import PrivacyGateway  # type: ignore
+    from app.privacy.gateway import PrivacyGateway
 
-        cleaned, _ = PrivacyGateway(level=privacy_level).pseudonymize_text(cleaned, case_id="INLINE")
-        return cleaned, injection_flagged
-    except Exception:
-        pass
-
-    if privacy_level.upper() in ("L1", "L2", "L3"):
-        # Minimal safe inline fallback masking for obvious emails & RFC1918/credentials
-        cleaned = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[EMAIL_TOKEN]", cleaned)
+    cleaned, _ = PrivacyGateway(level=privacy_level).pseudonymize_text(
+        text,
+        case_id=case_id,
+        case_dir=case_dir,
+    )
     return cleaned, injection_flagged
 
 
@@ -140,7 +140,12 @@ def run_local_investigation(
             if item.raw_record_id in seen_raw:
                 continue
             seen_raw.add(item.raw_record_id)
-            safe_txt, inj = _sanitize_untrusted_text(item.text, privacy_level=privacy_level)
+            safe_txt, inj = _sanitize_untrusted_text(
+                item.text,
+                privacy_level=privacy_level,
+                case_id=case_id,
+                case_dir=db_path.parent,
+            )
             if inj:
                 prompt_injection_signals += 1
             candidates.append(
@@ -167,7 +172,12 @@ def run_local_investigation(
                 continue
             seen_raw.add(rid)
             raw_txt = row.get("raw_text") or row.get("message") or ""
-            safe_txt, inj = _sanitize_untrusted_text(raw_txt, privacy_level=privacy_level)
+            safe_txt, inj = _sanitize_untrusted_text(
+                raw_txt,
+                privacy_level=privacy_level,
+                case_id=case_id,
+                case_dir=db_path.parent,
+            )
             if inj:
                 prompt_injection_signals += 1
             candidates.append(
