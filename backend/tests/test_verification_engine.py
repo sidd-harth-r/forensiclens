@@ -367,6 +367,196 @@ class TestVerificationSemantics:
         assert res.status == VerificationStatus.UNVERIFIED
         assert "unparsed substring matching alone does not establish" in res.explanation
 
+    def test_generic_forensic_event_eligibility_and_fail_closed_semantics(self, case_env):
+        """
+        Regression tests for GenericForensicEventPredicateRule event eligibility:
+        1. PARSED event with valid event type -> SUPPORTED.
+        2. PARTIAL event with matching message/action -> remains UNVERIFIED.
+        3. UNPARSED event -> remains UNVERIFIED.
+        4. PARSED event with UNKNOWN event type -> remains UNVERIFIED.
+        5. PARSED event with empty event type -> remains UNVERIFIED.
+        6. Missing or invalid parse status fails closed.
+        7. _fetch_cited_events() returns the actual stored parse_status.
+        """
+        case_id, cases_dir = case_env
+        engine = DeterministicVerificationEngine(data_dir=cases_dir)
+        db_path = get_case_db_path(cases_dir, case_id)
+
+        # Insert diverse test events into the case database
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                """
+                INSERT INTO events (
+                    event_id, case_id, evidence_id, raw_record_id, timestamp_utc,
+                    timestamp_original, event_type, severity, user_value, src_ip,
+                    src_port, process, pid, message, parse_status, line_number,
+                    byte_start, byte_end, event_hash, created_at
+                ) VALUES
+                ('EVT_GEN_PARSED', ?, 'EV_AUTH_1', 'REC_1', '2026-01-15T11:00:00Z', 'Jan 15 11:00:00', 'FIREWALL_BLOCK', 'WARNING', 'admin', '10.0.0.1', 80, 'iptables', 500, 'firewall dropped inbound packet from 10.0.0.1', 'PARSED', 10, 0, 100, 'h_parsed', '2026-01-15T11:00:00Z'),
+                ('EVT_GEN_PARTIAL', ?, 'EV_AUTH_1', 'REC_1', '2026-01-15T11:01:00Z', 'Jan 15 11:01:00', 'FIREWALL_BLOCK', 'WARNING', 'admin', '10.0.0.1', 80, 'iptables', 501, 'firewall dropped inbound packet from 10.0.0.1', 'PARTIAL', 11, 101, 200, 'h_partial', '2026-01-15T11:01:00Z'),
+                ('EVT_GEN_UNPARSED', ?, 'EV_AUTH_1', 'REC_1', '2026-01-15T11:02:00Z', 'Jan 15 11:02:00', 'FIREWALL_BLOCK', 'WARNING', 'admin', '10.0.0.1', 80, 'iptables', 502, 'firewall dropped inbound packet from 10.0.0.1', 'UNPARSED', 12, 201, 300, 'h_unparsed', '2026-01-15T11:02:00Z'),
+                ('EVT_GEN_UNKNOWN_TYPE', ?, 'EV_AUTH_1', 'REC_1', '2026-01-15T11:03:00Z', 'Jan 15 11:03:00', 'UNKNOWN', 'INFO', 'admin', '10.0.0.1', 80, 'iptables', 503, 'firewall dropped inbound packet from 10.0.0.1', 'PARSED', 13, 301, 400, 'h_unk_type', '2026-01-15T11:03:00Z'),
+                ('EVT_GEN_EMPTY_TYPE', ?, 'EV_AUTH_1', 'REC_1', '2026-01-15T11:04:00Z', 'Jan 15 11:04:00', '', 'INFO', 'admin', '10.0.0.1', 80, 'iptables', 504, 'firewall dropped inbound packet from 10.0.0.1', 'PARSED', 14, 401, 500, 'h_empty_type', '2026-01-15T11:04:00Z')
+                """,
+                (case_id, case_id, case_id, case_id, case_id),
+            )
+            conn.commit()
+
+        # 7. Verification: _fetch_cited_events() returns actual stored parse_status
+        from app.verification.predicates import _fetch_cited_events
+        with sqlite3.connect(db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = _fetch_cited_events(
+                conn,
+                case_id,
+                [EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_GEN_PARSED", role=EvidenceRole.PRIMARY_CITING)],
+            )
+            assert len(rows) == 1
+            assert "parse_status" in rows[0].keys()
+            assert rows[0]["parse_status"] == "PARSED"
+
+            rows_partial = _fetch_cited_events(
+                conn,
+                case_id,
+                [EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_GEN_PARTIAL", role=EvidenceRole.PRIMARY_CITING)],
+            )
+            assert len(rows_partial) == 1
+            assert rows_partial[0]["parse_status"] == "PARTIAL"
+
+        # 1. PARSED event with valid event_type -> SUPPORTED
+        c_parsed = Claim(
+            claimId="CLM_PARSED_VALID",
+            caseId=case_id,
+            claimType=ClaimType.GENERIC_FORENSIC_EVENT,
+            statement="firewall dropped inbound packet from 10.0.0.1",
+            action="FIREWALL_BLOCK",
+            evidenceReferences=[
+                EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_GEN_PARSED", role=EvidenceRole.PRIMARY_CITING)
+            ],
+            createdAt="2026-01-15T11:05:00Z",
+        )
+        res_parsed = engine.verify_claim(case_id, c_parsed)
+        assert res_parsed.status == VerificationStatus.SUPPORTED
+
+        # 2. PARTIAL event with matching message/action -> remains UNVERIFIED
+        c_partial = Claim(
+            claimId="CLM_PARTIAL_MATCH",
+            caseId=case_id,
+            claimType=ClaimType.GENERIC_FORENSIC_EVENT,
+            statement="firewall dropped inbound packet from 10.0.0.1",
+            action="FIREWALL_BLOCK",
+            evidenceReferences=[
+                EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_GEN_PARTIAL", role=EvidenceRole.PRIMARY_CITING)
+            ],
+            createdAt="2026-01-15T11:05:00Z",
+        )
+        res_partial = engine.verify_claim(case_id, c_partial)
+        assert res_partial.status == VerificationStatus.UNVERIFIED
+
+        # 3. UNPARSED event -> remains UNVERIFIED
+        c_unparsed = Claim(
+            claimId="CLM_UNPARSED_MATCH",
+            caseId=case_id,
+            claimType=ClaimType.GENERIC_FORENSIC_EVENT,
+            statement="firewall dropped inbound packet from 10.0.0.1",
+            action="FIREWALL_BLOCK",
+            evidenceReferences=[
+                EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_GEN_UNPARSED", role=EvidenceRole.PRIMARY_CITING)
+            ],
+            createdAt="2026-01-15T11:05:00Z",
+        )
+        res_unparsed = engine.verify_claim(case_id, c_unparsed)
+        assert res_unparsed.status == VerificationStatus.UNVERIFIED
+
+        # 4. PARSED event with UNKNOWN event type -> remains UNVERIFIED
+        c_unk = Claim(
+            claimId="CLM_UNKNOWN_TYPE",
+            caseId=case_id,
+            claimType=ClaimType.GENERIC_FORENSIC_EVENT,
+            statement="firewall dropped inbound packet from 10.0.0.1",
+            action="FIREWALL_BLOCK",
+            evidenceReferences=[
+                EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_GEN_UNKNOWN_TYPE", role=EvidenceRole.PRIMARY_CITING)
+            ],
+            createdAt="2026-01-15T11:05:00Z",
+        )
+        res_unk = engine.verify_claim(case_id, c_unk)
+        assert res_unk.status == VerificationStatus.UNVERIFIED
+
+        # 5. PARSED event with empty event type -> remains UNVERIFIED
+        c_empty = Claim(
+            claimId="CLM_EMPTY_TYPE",
+            caseId=case_id,
+            claimType=ClaimType.GENERIC_FORENSIC_EVENT,
+            statement="firewall dropped inbound packet from 10.0.0.1",
+            action="FIREWALL_BLOCK",
+            evidenceReferences=[
+                EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_GEN_EMPTY_TYPE", role=EvidenceRole.PRIMARY_CITING)
+            ],
+            createdAt="2026-01-15T11:05:00Z",
+        )
+        res_empty = engine.verify_claim(case_id, c_empty)
+        assert res_empty.status == VerificationStatus.UNVERIFIED
+
+        # 6. Missing or invalid parse status fails closed
+        from unittest.mock import patch
+        from app.verification.predicates import GenericForensicEventPredicateRule
+        rule = GenericForensicEventPredicateRule()
+
+        # 6a. Genuinely missing parse_status field in row mapping
+        mock_row_missing_field = {
+            "event_id": "EVT_SYNTH_NO_STATUS",
+            "case_id": case_id,
+            "evidence_id": "EV_AUTH_1",
+            "event_type": "FIREWALL_BLOCK",
+            "message": "firewall dropped inbound packet from 10.0.0.1",
+            # note: "parse_status" key is completely absent
+        }
+        with sqlite3.connect(db_path) as ro_conn:
+            with patch("app.verification.predicates._fetch_cited_events", return_value=[mock_row_missing_field]):
+                res_missing = rule.evaluate(
+                    c_parsed,
+                    ro_conn,
+                    [EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_SYNTH_NO_STATUS", role=EvidenceRole.PRIMARY_CITING)],
+                )
+                assert res_missing.status == VerificationStatus.UNVERIFIED
+
+        # 6b. Invalid / unrecognized parse_status value (e.g. 'CORRUPTED', None, 'INVALID')
+        mock_row_invalid_status = {
+            "event_id": "EVT_SYNTH_INVALID_STATUS",
+            "case_id": case_id,
+            "evidence_id": "EV_AUTH_1",
+            "event_type": "FIREWALL_BLOCK",
+            "message": "firewall dropped inbound packet from 10.0.0.1",
+            "parse_status": "CORRUPTED_STATUS_VAL",
+        }
+        with sqlite3.connect(db_path) as ro_conn:
+            with patch("app.verification.predicates._fetch_cited_events", return_value=[mock_row_invalid_status]):
+                res_invalid = rule.evaluate(
+                    c_parsed,
+                    ro_conn,
+                    [EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_SYNTH_INVALID_STATUS", role=EvidenceRole.PRIMARY_CITING)],
+                )
+                assert res_invalid.status == VerificationStatus.UNVERIFIED
+
+        # 6c. Null parse_status value
+        mock_row_none_status = {
+            "event_id": "EVT_SYNTH_NONE_STATUS",
+            "case_id": case_id,
+            "evidence_id": "EV_AUTH_1",
+            "event_type": "FIREWALL_BLOCK",
+            "message": "firewall dropped inbound packet from 10.0.0.1",
+            "parse_status": None,
+        }
+        with sqlite3.connect(db_path) as ro_conn:
+            with patch("app.verification.predicates._fetch_cited_events", return_value=[mock_row_none_status]):
+                res_none = rule.evaluate(
+                    c_parsed,
+                    ro_conn,
+                    [EvidenceReference(evidenceId="EV_AUTH_1", eventId="EVT_SYNTH_NONE_STATUS", role=EvidenceRole.PRIMARY_CITING)],
+                )
+                assert res_none.status == VerificationStatus.UNVERIFIED
+
     def test_session_lifecycle_and_activity_verification(self, case_env):
         case_id, cases_dir = case_env
         engine = DeterministicVerificationEngine(data_dir=cases_dir)

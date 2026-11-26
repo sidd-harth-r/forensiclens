@@ -133,7 +133,7 @@ def _fetch_cited_events(
     query = f"""
         SELECT event_id, case_id, evidence_id, raw_record_id, timestamp_utc, timestamp_original,
                event_type, severity, user_value, src_ip, src_port, process, pid, message,
-               line_number, byte_start, byte_end
+               parse_status, line_number, byte_start, byte_end
         FROM events
         WHERE case_id = ? AND ({' OR '.join(conditions)})
         ORDER BY timestamp_utc ASC, line_number ASC
@@ -798,9 +798,12 @@ class GenericForensicEventPredicateRule(BasePredicateRule):
         # Refinement 2: An explicit validated predicate establishing semantic event correspondence is required
         supporting: List[Dict[str, Any]] = []
         for ev in events:
-            # Must be a fully PARSED normalized event with matching action/message
-            if ev["parse_status"] == "PARSED" and ev["event_type"]:
-                if claim.action.upper() in ev["event_type"].upper() or (
+            # Must be a fully PARSED normalized event with valid, non-empty, non-UNKNOWN event_type
+            parse_status = ev["parse_status"] if "parse_status" in ev.keys() else None
+            event_type = ev["event_type"].strip() if ev["event_type"] else ""
+            if parse_status == "PARSED" and event_type and event_type.upper() != "UNKNOWN":
+                claim_action = claim.action.strip() if claim.action else ""
+                if (claim_action and claim_action.upper() in event_type.upper()) or (
                     ev["message"] and claim.statement.lower() in ev["message"].lower()
                 ):
                     supporting.append(_row_to_dict(ev))
