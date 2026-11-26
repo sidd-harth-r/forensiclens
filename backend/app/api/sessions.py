@@ -14,14 +14,19 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
-from app.api.deps import get_case_connection, validate_identifier
+from app.api.deps import get_case_connection, require_api_auth, validate_identifier
 from app.correlation.sessions import (
     DEFAULT_SESSION_GAP_SECONDS,
     ForensicSession,
+    persist_sessions,
     reconstruct_sessions,
 )
 
-router = APIRouter(prefix="/api/cases/{case_id}/sessions", tags=["Sessions"])
+router = APIRouter(
+    prefix="/api/cases/{case_id}/sessions",
+    tags=["Sessions"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 
 class SessionEventResponse(BaseModel):
@@ -144,6 +149,7 @@ def list_case_sessions(
     from_time: Optional[str] = Query(default=None, alias="from", description="ISO start timestamp"),
     to_time: Optional[str] = Query(default=None, alias="to", description="ISO end timestamp"),
     gap_seconds: int = Query(default=DEFAULT_SESSION_GAP_SECONDS, ge=10, le=86400, description="Session gap threshold"),
+    grouping_key: str = Query(default="USER_IP", description="Grouping key: USER_IP | USER | IP | HOST_USER"),
     conn: sqlite3.Connection = Depends(get_case_connection),
 ) -> PaginatedSessionsResponse:
     """
@@ -165,9 +171,16 @@ def list_case_sessions(
         to_time = None
     if not isinstance(gap_seconds, int) or gap_seconds < 10:
         gap_seconds = DEFAULT_SESSION_GAP_SECONDS
+    if not isinstance(grouping_key, str):
+        grouping_key = "USER_IP"
 
     raw_events = _fetch_case_events_for_correlation(conn, case_id)
-    all_sessions = reconstruct_sessions(raw_events, case_id=case_id, gap_seconds=gap_seconds)
+    all_sessions = reconstruct_sessions(
+        raw_events,
+        case_id=case_id,
+        gap_seconds=gap_seconds,
+        grouping_key=grouping_key,
+    )
 
     # Filter sessions
     filtered = all_sessions
@@ -228,3 +241,25 @@ def get_case_session_by_id(
         status_code=status.HTTP_404_NOT_FOUND,
         detail=f"Forensic session '{session_id}' not found in case '{case_id}'.",
     )
+
+
+@router.post("/reconstruct")
+def reconstruct_and_persist_sessions(
+    case_id: str,
+    gap_seconds: int = Query(default=DEFAULT_SESSION_GAP_SECONDS, ge=10, le=86400),
+    grouping_key: str = Query(default="USER_IP", description="USER_IP | USER | IP | HOST_USER"),
+    conn: sqlite3.Connection = Depends(get_case_connection),
+) -> dict:
+    """Reconstruct forensic sessions and persist them into `sessions` and `session_events`."""
+    if not isinstance(gap_seconds, int) or gap_seconds < 10:
+        gap_seconds = DEFAULT_SESSION_GAP_SECONDS
+    if not isinstance(grouping_key, str):
+        grouping_key = "USER_IP"
+    raw_events = _fetch_case_events_for_correlation(conn, case_id)
+    sessions = reconstruct_sessions(
+        raw_events,
+        case_id=case_id,
+        gap_seconds=gap_seconds,
+        grouping_key=grouping_key,
+    )
+    return persist_sessions(conn, case_id, sessions, grouping_key=grouping_key)

@@ -14,9 +14,13 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
-from app.api.deps import get_case_connection
+from app.api.deps import get_case_connection, require_api_auth
 
-router = APIRouter(prefix="/api/cases/{case_id}/timeline", tags=["Timeline"])
+router = APIRouter(
+    prefix="/api/cases/{case_id}/timeline",
+    tags=["Timeline"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 
 class TimelineItemResponse(BaseModel):
@@ -24,6 +28,10 @@ class TimelineItemResponse(BaseModel):
     caseId: str
     timestamp: Optional[str] = None
     timestampOriginal: Optional[str] = None
+    timestampConfidence: Optional[str] = None
+    tzAssumed: Optional[str] = None
+    timestampUncertain: bool = False
+    integrityWarnings: list[str] = []
     eventType: str
     severity: str
     summary: str
@@ -49,9 +57,14 @@ class PaginatedTimelineResponse(BaseModel):
     page: int
     pageSize: int
     totalPages: int
+    summary: Optional[dict] = None
 
 
-def _row_to_timeline_item(row: sqlite3.Row) -> TimelineItemResponse:
+def _row_to_timeline_item(
+    row: sqlite3.Row,
+    warnings_by_event: Optional[dict[str, list[str]]] = None,
+    warnings_by_evidence: Optional[dict[str, list[str]]] = None,
+) -> TimelineItemResponse:
     """Map database Row to TimelineItemResponse without exposing filesystem paths."""
     keys = row.keys()
     orig_name = (
@@ -65,11 +78,30 @@ def _row_to_timeline_item(row: sqlite3.Row) -> TimelineItemResponse:
     message = row["message"] if "message" in keys and row["message"] else None
     summary = message.strip() if message and message.strip() else (row["event_type"] or "EVENT")
 
+    ts_conf = row["timestamp_confidence"] if "timestamp_confidence" in keys else None
+    tz_assumed = row["tz_assumed"] if "tz_assumed" in keys else None
+    ts_utc = row["timestamp_utc"]
+    ts_uncertain = (not ts_utc) or (ts_conf in (None, "UNKNOWN", "INFERRED_YEAR", "ASSUMED_TZ"))
+
+    ev_id = row["event_id"]
+    ev_file_id = row["evidence_id"]
+    warnings: list[str] = []
+    if warnings_by_event and ev_id in warnings_by_event:
+        warnings.extend(warnings_by_event[ev_id])
+    if warnings_by_evidence and ev_file_id in warnings_by_evidence:
+        for w in warnings_by_evidence[ev_file_id]:
+            if w not in warnings:
+                warnings.append(w)
+
     return TimelineItemResponse(
-        eventId=row["event_id"],
+        eventId=ev_id,
         caseId=row["case_id"],
-        timestamp=row["timestamp_utc"],
+        timestamp=ts_utc,
         timestampOriginal=row["timestamp_original"],
+        timestampConfidence=ts_conf,
+        tzAssumed=tz_assumed,
+        timestampUncertain=ts_uncertain,
+        integrityWarnings=warnings,
         eventType=row["event_type"],
         severity=row["severity"] or "INFO",
         summary=summary,
@@ -184,7 +216,58 @@ def get_case_timeline(
     select_params = list(params) + [page_size, offset]
     rows = conn.execute(select_sql, select_params).fetchall()
 
-    items = [_row_to_timeline_item(r) for r in rows]
+    # Collect integrity markers if any are persisted
+    warnings_by_event: dict[str, list[str]] = {}
+    warnings_by_evidence: dict[str, list[str]] = {}
+    integrity_count = 0
+    try:
+        finding_rows = conn.execute(
+            """
+            SELECT evidence_id, finding_type, start_event_id, end_event_id
+            FROM integrity_findings
+            WHERE case_id = ?
+            """,
+            (case_id,),
+        ).fetchall()
+        integrity_count = len(finding_rows)
+        for fr in finding_rows:
+            ftype = fr["finding_type"]
+            if fr["start_event_id"]:
+                warnings_by_event.setdefault(fr["start_event_id"], []).append(ftype)
+            if fr["end_event_id"]:
+                warnings_by_event.setdefault(fr["end_event_id"], []).append(ftype)
+            if fr["evidence_id"] and not fr["start_event_id"] and not fr["end_event_id"]:
+                warnings_by_evidence.setdefault(fr["evidence_id"], []).append(ftype)
+    except sqlite3.OperationalError:
+        pass
+
+    # Summarize timestamp confidence distribution & limitations across matched events
+    conf_counts = {"EXACT": 0, "INFERRED_YEAR": 0, "ASSUMED_TZ": 0, "UNKNOWN": 0}
+    try:
+        conf_rows = conn.execute(
+            f"SELECT COALESCE(timestamp_confidence, 'UNKNOWN') AS tc, COUNT(*) AS cnt FROM events {where_clause} GROUP BY tc",
+            params,
+        ).fetchall()
+        for cr in conf_rows:
+            tc_val = str(cr["tc"] or "UNKNOWN").upper()
+            conf_counts[tc_val] = conf_counts.get(tc_val, 0) + int(cr["cnt"])
+    except sqlite3.OperationalError:
+        pass
+
+    limitations: list[str] = []
+    if conf_counts.get("INFERRED_YEAR", 0) > 0:
+        limitations.append(f"{conf_counts['INFERRED_YEAR']} event(s) rely on inferred calendar year.")
+    if conf_counts.get("ASSUMED_TZ", 0) > 0:
+        limitations.append(f"{conf_counts['ASSUMED_TZ']} event(s) rely on an assumed timezone offset.")
+    if conf_counts.get("UNKNOWN", 0) > 0:
+        limitations.append(f"{conf_counts['UNKNOWN']} event(s) lack verified UTC timestamps.")
+    if integrity_count > 0:
+        limitations.append(f"{integrity_count} integrity anomaly indicator(s) recorded on case evidence.")
+
+    items = [
+        _row_to_timeline_item(r, warnings_by_event=warnings_by_event, warnings_by_evidence=warnings_by_evidence)
+        for r in rows
+    ]
     total_pages = math.ceil(total / page_size) if total > 0 else 1
 
     return PaginatedTimelineResponse(
@@ -193,5 +276,14 @@ def get_case_timeline(
         page=page,
         pageSize=page_size,
         totalPages=total_pages,
+        summary={
+            "totalEvents": total,
+            "exactCount": conf_counts.get("EXACT", 0),
+            "inferredYearCount": conf_counts.get("INFERRED_YEAR", 0),
+            "assumedTzCount": conf_counts.get("ASSUMED_TZ", 0),
+            "unknownTimestampCount": conf_counts.get("UNKNOWN", 0),
+            "integrityFindingCount": integrity_count,
+            "limitations": limitations,
+        },
     )
 

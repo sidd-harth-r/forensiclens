@@ -12,8 +12,12 @@ definitive proof of user identity, human intent, attribution, or malicious activ
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
+import sqlite3
 from typing import Any, Optional
+
+SESSION_ALGORITHM_VERSION = "1.1.0"
+VALID_GROUPING_KEYS = {"USER_IP", "USER", "IP", "HOST_USER"}
 
 
 # Configurable temporal correlation threshold (seconds).
@@ -179,31 +183,26 @@ def reconstruct_sessions(
     events: list[dict[str, Any]],
     case_id: str,
     gap_seconds: int = DEFAULT_SESSION_GAP_SECONDS,
+    grouping_key: str = "USER_IP",
 ) -> list[ForensicSession]:
     """
     Reconstruct logical sessions from chronologically ordered events.
 
-    Deterministic Correlation Rules:
-    1. Actor identity: Matches user and/or src_ip.
-       - Different users NEVER form the same session.
-       - Different source IPs NEVER form the same session when both are available.
-       - If an event has missing IP (e.g. pam_unix session opened), it correlates with the
-         active session of the matching user.
-       - If neither user nor IP is present, event is isolated into an unattributed session.
-    2. Temporal proximity: Interval between consecutive events for the actor must be <= gap_seconds.
-    3. Lifecycle markers:
-       - SESSION_CLOSED, DISCONNECT, LOGOUT terminates the session as 'CLOSED'.
-       - If gap exceeds threshold before closure, previous session becomes 'INCOMPLETE'.
-       - If stream ends without closure event, session becomes 'OPEN' (or 'INCOMPLETE' if only failures).
-    4. Deterministic Session IDs:
-       - Sessions are deterministically sorted by startTime and actor.
-       - Assigned sequential IDs: SES_<case_id>_<index:03d>.
+    Supports configurable grouping_key:
+    - USER_IP (default): User and/or IP must correlate without conflicts.
+    - USER: Group by normalized username within gap_seconds.
+    - IP: Group by source IP within gap_seconds.
+    - HOST_USER: Group by (host, username) pair within gap_seconds.
     """
     if not events:
         return []
 
     if not isinstance(gap_seconds, (int, float)) or gap_seconds < 10:
         gap_seconds = DEFAULT_SESSION_GAP_SECONDS
+
+    gkey = (grouping_key or "USER_IP").strip().upper()
+    if gkey not in VALID_GROUPING_KEYS:
+        gkey = "USER_IP"
 
     # Sort events deterministically: primary by timestamp, secondary by event_id
     sorted_events = sorted(
@@ -225,12 +224,22 @@ def reconstruct_sessions(
         ip = ev.get("src_ip")
         ip_norm = ip.strip() if ip and isinstance(ip, str) and ip.strip() else None
 
+        host_val = ev.get("host")
+        host_norm = host_val.strip().lower() if host_val and isinstance(host_val, str) and host_val.strip() else None
+
         ev_time = parse_timestamp_to_seconds(ev.get("timestamp_utc") or ev.get("timestamp_original"))
         session_event = _row_to_session_event(ev)
         event_type = (ev.get("event_type") or "").upper()
 
-        # Rule E: If no identity is available, do NOT force correlation.
-        if not user_norm and not ip_norm:
+        has_identity = (
+            (gkey == "USER_IP" and bool(user_norm or ip_norm))
+            or (gkey == "USER" and bool(user_norm))
+            or (gkey == "IP" and bool(ip_norm))
+            or (gkey == "HOST_USER" and bool(user_norm))
+        )
+
+        # Rule E: If required identity for grouping_key is missing, do NOT force correlation.
+        if not has_identity:
             sig = CorrelationSignal(
                 user_matched=False,
                 ip_matched=False,
@@ -239,9 +248,9 @@ def reconstruct_sessions(
             )
             completed_sessions.append(
                 {
-                    "user": None,
-                    "src_ip": None,
-                    "host": ev.get("host"),
+                    "user": user,
+                    "src_ip": ip,
+                    "host": host_val,
                     "start_time": session_event.timestamp or session_event.timestampOriginal,
                     "end_time": session_event.timestamp or session_event.timestampOriginal,
                     "duration_seconds": 0,
@@ -253,30 +262,34 @@ def reconstruct_sessions(
             )
             continue
 
-        # Find matching active session:
-        # 1. User must match if both present (or cannot conflict)
-        # 2. IP must match if both present (different source IPs cannot merge)
-        # 3. Time gap <= gap_seconds
         matched_idx: Optional[int] = None
         for idx, act in enumerate(active_sessions):
             act_user_norm = act["user"].strip().lower() if act["user"] else None
             act_ip_norm = act["src_ip"].strip() if act["src_ip"] else None
+            act_host_norm = act["host"].strip().lower() if act["host"] else None
 
-            # User conflict check
-            if user_norm and act_user_norm and user_norm != act_user_norm:
-                continue
-
-            # IP conflict check: different IPs when both are available cannot merge
-            if ip_norm and act_ip_norm and ip_norm != act_ip_norm:
-                continue
-
-            # At least one identity signal must link them
-            has_identity_link = (
-                (user_norm and act_user_norm and user_norm == act_user_norm)
-                or (ip_norm and act_ip_norm and ip_norm == act_ip_norm)
-            )
-            if not has_identity_link:
-                continue
+            if gkey == "USER":
+                if not (user_norm and act_user_norm and user_norm == act_user_norm):
+                    continue
+            elif gkey == "IP":
+                if not (ip_norm and act_ip_norm and ip_norm == act_ip_norm):
+                    continue
+            elif gkey == "HOST_USER":
+                if not (user_norm and act_user_norm and user_norm == act_user_norm):
+                    continue
+                if host_norm and act_host_norm and host_norm != act_host_norm:
+                    continue
+            else:
+                if user_norm and act_user_norm and user_norm != act_user_norm:
+                    continue
+                if ip_norm and act_ip_norm and ip_norm != act_ip_norm:
+                    continue
+                has_identity_link = (
+                    (user_norm and act_user_norm and user_norm == act_user_norm)
+                    or (ip_norm and act_ip_norm and ip_norm == act_ip_norm)
+                )
+                if not has_identity_link:
+                    continue
 
             # Temporal proximity check
             time_gap: Optional[float] = None
@@ -284,7 +297,6 @@ def reconstruct_sessions(
                 time_gap = ev_time - act["last_time"]
 
             if time_gap is not None and time_gap > gap_seconds:
-                # Outside threshold: cannot match this session
                 continue
 
             matched_idx = idx
@@ -424,3 +436,74 @@ def reconstruct_sessions(
         )
 
     return final_sessions
+
+
+def persist_sessions(
+    conn: sqlite3.Connection,
+    case_id: str,
+    sessions: list[ForensicSession],
+    *,
+    grouping_key: str = "USER_IP",
+    algorithm_version: str = SESSION_ALGORITHM_VERSION,
+) -> dict[str, Any]:
+    """
+    Persist reconstructed sessions and ordered session_events into SQLite.
+    Replaces any previously persisted sessions for `case_id` atomically.
+    """
+    now_utc = datetime.now(timezone.utc).isoformat()
+    gkey = (grouping_key or "USER_IP").strip().upper()
+    total_links = 0
+
+    with conn:
+        conn.execute(
+            """
+            DELETE FROM session_events
+            WHERE session_id IN (SELECT session_id FROM sessions WHERE case_id = ?)
+            """,
+            (case_id,),
+        )
+        conn.execute("DELETE FROM sessions WHERE case_id = ?", (case_id,))
+
+        for ses in sessions:
+            principal_parts = [p for p in (ses.user, ses.srcIp, ses.host) if p]
+            principal_key = "|".join(principal_parts) if principal_parts else "UNATTRIBUTED"
+            conf = 0.85 if (ses.user and ses.srcIp) else (0.70 if (ses.user or ses.srcIp) else 0.30)
+
+            conn.execute(
+                """
+                INSERT INTO sessions (
+                    session_id, case_id, session_type, principal_key,
+                    start_time_utc, end_time_utc, confidence, algorithm_version, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ses.sessionId,
+                    case_id,
+                    f"{gkey}:{ses.status}",
+                    principal_key,
+                    ses.startTime,
+                    ses.endTime,
+                    conf,
+                    algorithm_version,
+                    now_utc,
+                ),
+            )
+
+            for ordinal, ev in enumerate(ses.events, start=1):
+                rel = "START" if ordinal == 1 else ("END" if ordinal == len(ses.events) and ses.status == "CLOSED" else "MEMBER")
+                conn.execute(
+                    """
+                    INSERT INTO session_events (session_id, event_id, ordinal, relationship)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (ses.sessionId, ev.eventId, ordinal, rel),
+                )
+                total_links += 1
+
+    return {
+        "caseId": case_id,
+        "sessionsPersisted": len(sessions),
+        "sessionEventLinksPersisted": total_links,
+        "groupingKey": gkey,
+        "algorithmVersion": algorithm_version,
+    }
