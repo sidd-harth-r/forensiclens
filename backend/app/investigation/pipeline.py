@@ -309,6 +309,20 @@ def run_local_investigation(
             logger.debug("Legal context lookup skipped: %s", leg_exc)
 
         jm.complete_job(conn, job_id, investigation_id=investigation_id)
+        try:
+            from app.audit.service import AuditService
+
+            AuditService.record_event(
+                conn,
+                case_id,
+                event_type="INVESTIGATION_COMPLETED",
+                actor_id="system",
+                object_type="INVESTIGATION",
+                object_id=investigation_id,
+                metadata={"claimsCount": len(extracted_claims), "query": query_text[:120]},
+            )
+        except Exception:
+            pass
 
         limitations = list(extraction_warnings)
         limitations.append("AI-generated claims are unverified proposals validated solely by deterministic backend rules.")
