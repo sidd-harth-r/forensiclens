@@ -1,4 +1,4 @@
-﻿# ForensicLens â€” Full System Demo Validation & Operational Status Report
+# ForensicLens â€” Full System Demo Validation & Operational Status Report
 
 **Report Date:** 2026-11-23
 **Target Event:** Final Project Demonstration & Technical Evaluation
@@ -81,7 +81,7 @@ ForensicLens has undergone comprehensive end-to-end audit, local model integrati
 | 22 | **Legal Mapping Suggestions** | `app/services/case_legal_service.py` | **OPERATIONAL** | Computes relevance scores and suggests candidate provisions |
 | 23 | **Audit Ledger Repository** | `app/services/audit_service.py` | **OPERATIONAL** | Backed by SQLite tables tracking case operation history |
 | 24 | **Structured Error Handling** | `app/core/errors.py` | **OPERATIONAL** | RFC 7807 compliant JSON errors with exact error codes |
-| 25 | **Offline Mode Enforcement** | `app/core/config.py` | **OPERATIONAL** | `OFFLINE_MODE=True` guarantees zero network leakage |
+| 25 | **Offline Mode Enforcement** | `app/core/config.py` | **OPERATIONAL** | `OFFLINE_MODE=True` configures software-level offline execution paths; does not guarantee OS-level network isolation or prevent external egress |
 
 ---
 
@@ -218,7 +218,7 @@ ALL 16 ASGI API INTEGRATION TESTS PASSED (100% SUCCESS)
 
 ### Q1: "Why does the retrieval engine fall back to keyword search when semantic mode is requested?"
 **Answer:**
-"ForensicLens adheres to strict air-gapped forensic safety principles (`OFFLINE_MODE=True`). The HuggingFace vector embedding model (`BAAI/bge-small-en-v1.5`) and cross-encoder reranker (`BAAI/bge-reranker-base`) are external model dependencies. In an unconfigured or air-gapped demo environment where weights have not been pre-staged, the system refuses to silently mock results or make unauthorized internet calls. Instead, it raises a clean `ModelNotReadyError` (HTTP 503) and relies on SQLite's built-in FTS5 BM25 search, which operates completely locally, deterministically, and with sub-15ms latency."
+"ForensicLens adheres to strict offline forensic safety principles (`OFFLINE_MODE=True`). The HuggingFace vector embedding model (`BAAI/bge-small-en-v1.5`) and cross-encoder reranker (`BAAI/bge-reranker-base`) are external model dependencies. In an unconfigured demo environment where weights have not been pre-staged, the system refuses to silently mock results or make unauthorized internet calls. Instead, it raises a clean `ModelNotReadyError` (HTTP 503) and relies on SQLite's built-in FTS5 BM25 search, which operates locally and deterministically without neural-model inference; query latency depends on dataset size and the execution environment."
 
 ### Q2: "How can we be certain the claim verification is not just a hardcoded response or LLM hallucination?"
 **Answer:**

@@ -1,4 +1,4 @@
-﻿# ForensicLens â€” Technical Viva Questions & Comprehensive Answers
+# ForensicLens â€” Technical Viva Questions & Comprehensive Answers
 
 > **Document Type**: Comprehensive Defense & Viva Voce Playbook
 > **Target Audience**: Final Year Project Evaluation Committee, External Examiners, Computer Science Faculty
@@ -224,14 +224,14 @@
 
 ### Q13: Why did you choose SQLite over PostgreSQL or MySQL for ForensicLens?
 - **Difficulty**: Advanced / Classic System Architecture Challenge
-- **30-Second Summary**: SQLite database-per-case architecture provides complete physical data isolation between cases, zero external service dependencies for air-gapped forensic deployments, portable atomic case archiving, and embedded C performance for full-text search without network overhead.
+- **30-Second Summary**: SQLite database-per-case architecture provides case-level storage separation between cases, embedded database engine with no separate database server required for offline forensic deployments, portable case archiving and integrity verification, and embedded C performance for full-text search without network overhead.
 - **Detailed Technical Answer**:
   | Evaluation Criteria | PostgreSQL / Client-Server | SQLite Database-per-Case (Chosen) |
   | :--- | :--- | :--- |
-  | **Physical Isolation** | Shared tables or schemas. Risk of cross-tenant query leaks. | Distinct physical file per case (`CASE-DEMO/case.db`). OS-level separation. |
-  | **Air-Gapped Deployment** | Requires installing, tuning, and maintaining database daemon. | Zero-dependency, single binary, runs in field on forensic laptops. |
-  | **Archival & Court Sealing** | Requires exporting SQL dumps, re-importing, checking versions. | Atomic copy: copy the folder, compute SHA-256, burn to optical WORM disc. |
-  | **Network Latency** | Network socket communication ($0.5\text{â€“}2\text{ ms}$ per round trip). | In-process C library call ($< 0.05\text{ ms}$ overhead). |
+  | **Case-level Storage Isolation** | Shared tables or schemas. Risk of cross-tenant query leaks. | Distinct case-scoped database file (`CASE-DEMO/case.db`); access boundaries depend on application and filesystem controls. |
+  | **Offline / Field Deployment** | Requires installing, tuning, and maintaining database daemon. | Embedded database engine with no separate database server required, runs in field on forensic laptops. |
+  | **Case Archival and Integrity Verification** | Requires exporting SQL dumps, re-importing, checking versions. | Copy the case directory and compute a SHA-256 digest for baseline integrity verification. This procedure alone does not establish court sealing or legal admissibility. |
+  | **Network Latency** | Network round-trip overhead. | In-process database calls without a separate database-server network round trip. |
   | **Concurrent Write Needs** | Massive multi-user writes. | Unnecessary: Forensics is batch-ingest once, read-many during analysis. |
 - **Code Reference**:
   - `backend/app/db/connection.py` (`get_db_connection`)

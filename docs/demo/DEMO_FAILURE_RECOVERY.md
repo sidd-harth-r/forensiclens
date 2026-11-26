@@ -1,4 +1,4 @@
-﻿# ForensicLens â€” Emergency Demo Failure Recovery Guide
+# ForensicLens â€” Emergency Demo Failure Recovery Guide
 
 > **Document Type**: Rapid Emergency Troubleshooting & Recovery Manual
 > **Target Audience**: Presenter / Student during live evaluation
@@ -362,18 +362,18 @@ A presenter who calmly demonstrates that reloading the browser does not lose sta
 The university Wi-Fi disconnects, or the evaluator asks: *"What if the internet goes down?"*
 
 ### First 5 Seconds Composure Action
-Smile confidently. ForensicLens was designed from day one to be an air-gapped forensic suite.
+Smile confidently. ForensicLens was designed from day one with an offline-first architecture.
 
 ### Spoken Recovery Phrase
-> *"ForensicLens is architected as an air-gapped, local-first system. It requires zero internet access. All APIs run on the loopback adapter `127.0.0.1`, SQLite runs in-process, and our inference engine runs offline. Let me demonstrate."*
+> *"ForensicLens is architected as an offline-first, local-first system. It executes via local inference and software-level offline configuration (`OFFLINE_MODE=True`). All APIs bind to the local loopback adapter `127.0.0.1`, SQLite runs in-process, and our local model providers operate offline without cloud API dependencies (note: physical network isolation requires hardware disconnection). Let me demonstrate."*
 
 ### Exact Verification Action
-1. To prove total offline independence to the evaluators:
+1. To demonstrate the application's software-level offline execution path to the evaluators:
    - Disable Wi-Fi in Windows taskbar.
    - Navigate across the application: Dashboard $\to$ Evidence $\to$ Retrieval $\to$ Findings $\to$ Legal.
-   - Every single page loads and executes identically with zero latency.
+   - Verify that the core application functionality remains available using locally configured services and data.
 2. Explain the forensic significance:
-   - *"In a secure forensic lab or military SCIF, connecting an evidence analysis machine to the internet is a severe security violation. Our system's offline independence is a deliberate core design requirement."*
+   - *"In a secure forensic lab or military SCIF, connecting an evidence analysis machine to the internet is a severe security violation. Our system is designed for offline-first operation, using local inference and locally configured services. Physical network isolation remains a deployment-level control."*
 
 ---
 

@@ -34,8 +34,8 @@
 | Backend | Python + FastAPI | Keeps parsing, retrieval, ML and verification in one Python runtime. |
 | API schemas | Pydantic | Validates every API request, typed query representation and generated result. |
 | API contract types | OpenAPI → generated TypeScript types | Prevents frontend/backend schema drift. |
-| Structured DB | SQLite + FTS5 | Local zero-server database with full-text search; sufficient for P0. |
-| DB encryption | SQLCipher build, validated with FTS5 at setup/CI | Protects the per-case database without adding a database server. |
+| Structured DB | SQLite + FTS5 | Local zero-server database with full-text search; active MVP/development storage. |
+| DB encryption | SQLCipher build (Target Production Requirement) | Production security requirement for encryption at rest; development/MVP uses standard plaintext SQLite + FTS5. |
 | Vector DB | ChromaDB, telemetry disabled, explicit precomputed embeddings | Local semantic retrieval without relying on Chroma's default model download path. |
 | Embeddings | Sentence Transformers + bundled BGE-family model | Local semantic retrieval with no external inference API. |
 | Reranker | Cross-encoder | Improves candidate ranking after hybrid retrieval. |
@@ -154,7 +154,7 @@ Each case is a self-contained directory. There is no global production evidence 
 
 ```text
 <data_root>/cases/<case_id>/
-├── case.db                 # SQLCipher + FTS5; case-scoped only
+├── case.db                 # SQLite + FTS5 (SQLCipher is production target); case-scoped only
 ├── evidence/
 │   ├── objects/            # content-addressed immutable originals
 │   └── manifests/          # upload/hash/parser/provenance metadata
@@ -616,7 +616,7 @@ Purpose: active implementation.
 
 ```text
 Browser → Vite → FastAPI (127.0.0.1)
-                    ├── case-local SQLCipher
+                    ├── case-local SQLite (Target: SQLCipher)
                     ├── case-local Chroma
                     ├── local evidence
                     └── local GGUF
@@ -780,7 +780,9 @@ The previous ambiguous `NETWORK DETECTED` state is not used.
 
 ### Case database
 
-Use a SQLCipher-compatible SQLite build and **test FTS5 functionality in CI and setup verification** before treating SQLCipher as supported. If the selected SQLCipher build cannot provide reliable FTS5 support, the implementation must fail setup rather than silently downgrade to plaintext SQLite.
+> **Production Requirement Note:** Production builds require SQLCipher + FTS5 for database encryption at rest. The current development/MVP implementation uses standard library SQLite with FTS5 (`backend/app/cases/database.py`). Existing case databases are plaintext SQLite files; SQLCipher encryption at rest is a production deployment requirement that will be validated separately.
+
+For production deployment, use a SQLCipher-compatible SQLite build and **test FTS5 functionality in CI and setup verification** before treating SQLCipher as supported. If the selected SQLCipher build cannot provide reliable FTS5 support, production builds must fail setup rather than silently downgrade to plaintext SQLite.
 
 ### Vault
 
@@ -1142,9 +1144,9 @@ The benchmark harness is P0/Core and runs the PRD evaluation suite:
 
 ## ADR-002 — SQLite + FTS5 for P0
 
-**Decision:** Use per-case SQLite with FTS5, encrypted using a validated SQLCipher build.
+**Decision:** Use per-case SQLite with FTS5 for development/MVP; require a validated SQLCipher build for production encryption at rest.
 
-**Reason:** Local, zero-server, case-isolated storage matches the offline-first PRD.
+**Reason:** Local, zero-server, case-isolated storage matches the offline-first PRD. Standard SQLite provides immediate development velocity while preserving the per-case isolation model.
 
 **Revisit when:** concurrency or dataset scale requires PostgreSQL.
 

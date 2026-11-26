@@ -9,7 +9,7 @@
 
 The schema covers only Base/Core features required for the P0 investigation workflow: case management, immutable evidence/provenance, normalized events and raw records, FTS/structured retrieval, sessions/timeline/patterns, entities/behaviour mappings, investigations/jobs, pseudonymization metadata, typed claims and verification, legal retrieval/elements, integrity findings, audit/reproducibility, benchmark runs, reports, and privacy configuration.
 
-The architecture deliberately uses **one SQLCipher database per case** at `data/cases/<case_id>/case.db`. This is stronger isolation than a single global evidence database and makes export/deletion straightforward. The legal corpus is a separate global read-only store; it is not case evidence.
+The architecture deliberately uses **one database per case** at `data/cases/<case_id>/case.db`. Current MVP/development builds execute on standard SQLite with FTS5; per-case database encryption at rest via SQLCipher is a target production requirement (see `backend/app/cases/database.py`). Existing development databases are standard plaintext SQLite. This per-case model provides stronger isolation than a single global evidence database and makes export/deletion straightforward. The legal corpus is a separate global read-only store; it is not case evidence.
 
 SQLite has no native PostgreSQL-style Row Level Security (RLS). Therefore:
 
@@ -490,24 +490,24 @@ backend/migrations/postgres/
 
 Migration rules:
 
-1. A new case is created by copying/initializing the current schema into a fresh SQLCipher `case.db`.
-2. The migration runner opens the case DB, verifies the SQLCipher key, enables foreign keys, WAL and a busy timeout, then applies migrations in numeric order.
+1. A new case is created by copying/initializing the current schema into a fresh `case.db` (standard SQLite with FTS5 in current MVP; SQLCipher in production).
+2. The migration runner opens the case DB, verifies foreign keys, enables WAL and a busy timeout (verifying the SQLCipher key in production builds), then applies migrations in numeric order.
 3. A `schema_migrations(version, checksum, applied_at)` table records every applied migration.
 4. Migration files are immutable after release; corrections require a new migration.
 5. Migration checksum is recorded to detect local tampering.
 6. Migrations run before the case is opened for normal work.
 7. Failed migrations leave the case unavailable rather than partially exposed.
 8. Every migration is tested against a clean database and a representative upgraded database in CI.
-9. SQLCipher + FTS5 is a CI gate because encryption compatibility is a build requirement.
+9. The target production SQLCipher + FTS5 build must pass CI compatibility tests before production release.
 10. PostgreSQL migrations are maintained separately because SQLite and PostgreSQL differ in encryption, FTS and RLS capabilities.
 
 ## 9. Keys and encryption
 
-The architecture requires encryption at rest for the structured DB and vault. P0 should derive a local master key from a startup passphrase using **Argon2id** with parameters recorded in configuration metadata. The derived key is supplied to SQLCipher and used to unwrap the case vault key.
+The architecture defines encryption at rest for the structured DB and vault as a production requirement. In production deployments, P0 should derive a local master key from a startup passphrase using **Argon2id** with parameters recorded in configuration metadata. The derived key is supplied to SQLCipher and used to unwrap the case vault key. In current MVP/development builds, standard SQLite with FTS5 is used without database encryption at rest.
 
 The Chroma index has no assumed native database encryption guarantee in this design. Its directory therefore relies on OS/volume encryption; the deployment must document that requirement. The embedding model and vector files are hash-verified at startup.
 
-The SQLCipher build used by the project must be tested specifically with FTS5 in CI. If the selected SQLCipher build cannot provide the required FTS5 support, the build is rejected rather than silently falling back to plaintext SQLite.
+The SQLCipher build selected for production must be tested specifically with FTS5 in CI. If it cannot provide the required FTS5 support, the production build must be rejected rather than silently falling back to plaintext SQLite.
 
 ## 10. Seed data
 

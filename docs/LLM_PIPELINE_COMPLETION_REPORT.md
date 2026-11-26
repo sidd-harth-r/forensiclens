@@ -30,7 +30,7 @@ Sending evidentiary data to third-party cloud LLM services can create legal, ope
 
 1. **Chain of Custody & Legal Privilege:** Transmitting sensitive disk images, proprietary memory dumps, and server access logs over public WAN infrastructure breaks forensic chain-of-custody controls and risks exposing privileged enterprise or evidentiary data.
 
-2. **Air-Gapped & Offline Compliance:** Incident response engagements frequently take place on isolated air-gapped networks where internet egress is physically disabled.
+2. **Offline-First & Local Inference Compliance:** Incident response engagements frequently take place on isolated networks where external network egress is restricted or prohibited.
 
 3. **Reproducibility & Temporal Invariance:** Cloud models can change remotely, making exact reproduction difficult. ForensicLens improves reproducibility by pinning the local quantized GGUF weights, decoding parameters (including $T=0.0$ and seed $0$), prompt/schema versions, and GBNF constraints. These controls reduce sources of variation; they do not guarantee bit-for-bit identical output across different hardware, runtime builds, or software environments.
 
@@ -462,7 +462,7 @@ ForensicLens implements defense-in-depth isolation across all extraction tiers:
 
 ```
 
-1. **Air-Gapped Local Inference:** Inference for the configured `llama_cpp` provider runs locally in the host process using `llama-cpp-python`. The implementation has no remote LLM/cloud fallback. This describes the model-inference path; it is not a claim that every component of the overall application is incapable of network communication.
+1. **Local Model Inference:** Inference for the configured `llama_cpp` provider runs locally in the host process using `llama-cpp-python`. The implementation has no remote LLM/cloud fallback. This describes the model-inference path; it is a software-level local configuration, not a claim that every component of the overall workstation is physically air-gapped.
 
 2. **Cryptographic Model Verification:** Model weights are validated against the expected SHA-256 hash before initialization. Tampered or corrupted files trigger `LLMProviderUnavailableError` and will not execute.
 
