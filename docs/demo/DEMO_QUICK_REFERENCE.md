@@ -1,4 +1,4 @@
-﻿# ForensicLens â€” Demo Quick Reference Desk Cheat Sheet
+# ForensicLens â€” Demo Quick Reference Desk Cheat Sheet
 
 > **Print or Keep Open on Second Screen during Evaluation**
 > **Target Case**: `CASE-DEMO` | **Backend**: `127.0.0.1:8000` | **Frontend**: `127.0.0.1:3000`
@@ -105,8 +105,8 @@ Start-Process "npm.cmd" -ArgumentList "run dev -- --host 127.0.0.1 --port 3000" 
 | :--- | :--- |
 | **"Dual-engine architecture"**: AI generates candidate hypotheses, deterministic code proves them. | **"Our AI is 100% accurate and never makes mistakes."** |
 | **"Deterministic verification"**: Parameterized SQL queries against SQLite ground-truth tables. | **"The LLM verifies whether its own extracted claims are true."** |
-| **"Air-gapped, privacy-first"**: Zero log data is ever transmitted to cloud APIs. | **"We used OpenAI ChatGPT in the cloud for this."** |
-| **"FakeLLMProvider for evaluation"**: Deterministic test double for reproducible, zero-latency demonstration. | **"A real 70B neural network is currently running on my laptop."** |
+| **"Offline-first, privacy-preserving"**: The configured local inference providers transmit zero evidentiary log data to cloud APIs. | **"We used OpenAI ChatGPT in the cloud for this."** |
+| **"FakeLLMProvider for evaluation"**: Deterministic test double that avoids neural-model inference overhead during automated tests. | **"A real 70B neural network is currently running on my laptop."** |
 | **"Section 63 BSA 2023"**: Current Indian evidentiary law governing electronic records. | **"Section 65B of the Indian Evidence Act is current law."** |
 | **"Decision-support system"**: We verify technical facts; human judges determine guilt. | **"Our system determines whether the suspect is guilty or innocent."** |
 | **"Four-state evidentiary model"**: Distinguishes between refuted and unprovable claims. | **"Verification is just a simple boolean True or False."** |

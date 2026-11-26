@@ -1,4 +1,4 @@
-﻿# ForensicLens â€” Technical Deep Dive Reference Manual
+# ForensicLens â€” Technical Deep Dive Reference Manual
 
 > **Document Type**: Architecture & Subsystem Technical Reference
 > **Target Audience**: Evaluators, Technical Examiners, External Faculty, System Architects
@@ -351,7 +351,7 @@ If the LLM output fails Pydantic validation (e.g., missing required fields, non-
 ## 8. LLM Provider Abstraction Layer & Local-First Offline Inference
 
 ### What It Does
-Decouples application logic from specific LLM vendors through a unified Python abstract base class, supporting air-gapped local execution (Llama.cpp, Ollama) and deterministic offline testing (`FakeLLMProvider`).
+Decouples application logic from specific LLM vendors through a unified Python abstract base class, supporting local offline execution (Llama.cpp, Ollama) and deterministic offline testing (`FakeLLMProvider`).
 
 ### Why Chosen Over Alternatives
 - **Direct OpenAI/Anthropic API Calls**:
@@ -359,7 +359,7 @@ Decouples application logic from specific LLM vendors through a unified Python a
   - *Court Inadmissibility*: Cloud inference exposes sensitive forensic data to third-party data retention.
   - *Cost & Connectivity*: Impractical for field operations without reliable internet.
 - **Provider Abstraction Layer (Chosen)**:
-  - Supports true air-gapped local GGUF models (`Qwen2.5-Coder-7B-Instruct`, `Llama-3-8B-Instruct`).
+  - Supports local offline execution with quantized GGUF models (`Qwen2.5-Coder-7B-Instruct`, `Llama-3-8B-Instruct`).
   - Allows zero-cost, deterministic CI/CD and evaluation testing via `FakeLLMProvider`.
 
 ### Implementation Location
@@ -390,7 +390,7 @@ Decouples application logic from specific LLM vendors through a unified Python a
 
 ### Evaluator Question & Technical Answer
 > **Evaluator**: *"Why is your demonstration currently running on FakeLLMProvider instead of calling ChatGPT or Gemini?"*
-> **Presenter Answer**: *"Two critical reasons, sir. First, forensic data integrity: in real criminal or enterprise forensics, uploading proprietary server logs to third-party cloud APIs violates data sovereignty, privacy laws, and courtroom evidentiary standards. Second, engineering reproducibility: for evaluation, `FakeLLMProvider` provides deterministic, zero-latency extraction anchored strictly in the database, proving that the verification engine, SQL queries, and frontend provenance work correctly without introducing cloud billing or network failure risks. In production deployment, we switch `LLM_PROVIDER=llamacpp` to run local quantized models completely air-gapped."*
+> **Presenter Answer**: *"Two critical reasons, sir. First, forensic data integrity: in real criminal or enterprise forensics, uploading proprietary server logs to third-party cloud APIs violates data sovereignty, privacy laws, and courtroom evidentiary standards. Second, engineering reproducibility: `FakeLLMProvider` operates as a deterministic test double that avoids neural-model inference overhead during deterministic test execution, proving that the verification engine, SQL queries, and frontend provenance work correctly during unit testing without cloud billing or network failure risks (it is a test fixture, not a real LLM). In live demonstration and deployment, we run `LLM_PROVIDER=llama_cpp` to execute local quantized models with software-level offline configuration (`OFFLINE_MODE=True`)."*
 
 ---
 

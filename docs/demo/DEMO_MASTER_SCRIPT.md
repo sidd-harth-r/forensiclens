@@ -1,4 +1,4 @@
-﻿# ForensicLens â€” Master Project Demonstration Script
+# ForensicLens â€” Master Project Demonstration Script
 
 **Document Purpose:** Complete, verbatim, timed demonstration script for final-year engineering evaluation.
 **Demonstration Scenario:** SSH Unauthorized Access & Privileged Command Execution Investigation.
@@ -16,11 +16,17 @@ Complete this exact checklist before entering the evaluation room:
 1. **Terminal 1 â€” Backend API:**
    ```powershell
    cd "d:\5th sem\forensiclens"
-   $env:LLM_PROVIDER="fake"
+   # Primary live demonstration mode (Local Qwen GGUF via llama.cpp):
+   $env:LLM_PROVIDER="llama_cpp"
+   $env:LLM_MODEL_PATH="qwen2.5-1.5b-instruct-q4_k_m.gguf"
    $env:ENVIRONMENT="development"
+   $env:OFFLINE_MODE="true"
    python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
+
+   # Lightweight fallback / testing mode (if local GGUF weights are not pre-staged):
+   # $env:LLM_PROVIDER="fake"
    ```
-   *Confirm:* Output displays `Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)` and `LLM provider: fake`.
+   *Confirm:* Output displays `Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)` and `LLM provider: llama_cpp` (or `fake` if testing with lightweight stub).
 
 2. **Terminal 2 â€” Frontend Application:**
    ```powershell
@@ -45,10 +51,10 @@ Complete this exact checklist before entering the evaluation room:
 
 ## 5 Key Principles to Emphasize While Presenting
 
-1. **Offline-First & Air-Gapped by Design:** ForensicLens requires zero internet connection, zero external API keys, and transmits zero telemetry. All computations, search indexing, and verification rules run 100% locally on the examiner's workstation.
-2. **Strict Evidence Immutability:** Raw evidence files are preserved read-only in the case vault. The system computes SHA-256 digests upon ingestion; no modification to evidence bytes is ever permitted.
+1. **Offline-First Architecture & Local Inference:** Local inference is designed to avoid sending forensic evidence to cloud-based LLM services. The application uses software-level offline configuration; physical network isolation requires hardware-level network disconnection.
+2. **Evidence Integrity & Tamper Detection:** Raw evidence files are preserved read-only in the case vault. The system computes SHA-256 digests upon ingestion; any subsequent byte alteration can be detected when evidence verification is performed against the stored SHA-256 digest.
 3. **Deterministic Verification Over Generative Trust:** We never trust an LLM output as a factual forensic conclusion. Extracted claims are treated as strictly unverified hypotheses until an independent, deterministic SQL-based verification engine validates them against raw log bytes.
-4. **End-to-End Audit Provenance:** Every high-level finding traces back through an immutable citation chain: Finding $\to$ Atomic Claim $\to$ Verified Verification Run $\to$ Normalized Event $\to$ Exact Raw Record Offset $\to$ Cryptographic Evidence File Hash.
+4. **End-to-End Audit Provenance:** Every high-level finding traces back through a verifiable citation chain: Finding $\to$ Atomic Claim $\to$ Verified Verification Run $\to$ Normalized Event $\to$ Exact Raw Record Offset $\to$ Cryptographic Evidence File Hash.
 5. **Separation of Forensic Fact from Legal Judgment:** ForensicLens provides statutory discovery and temporal applicability assessment, but explicitly disclaims automated legal conclusions or guilt attribution. Human examiner discretion is preserved at every boundary.
 
 ---
@@ -74,7 +80,7 @@ Complete this exact checklist before entering the evaluation room:
 >
 > *In real-world incident response, digital forensic examiners face an overwhelming challenge: enterprise servers generate millions of raw log lines daily. Manually parsing these logs is error-prone, but blindly feeding sensitive forensic evidence into commercial cloud LLMs causes severe data leaks, prompt injection vulnerabilities, and unverifiable hallucinations that collapse under legal scrutiny.*
 >
-> *ForensicLens solves this by establishing a verifiable, air-gapped forensic pipeline. We ingest raw forensic logs, seal them with SHA-256 cryptographic digests, parse them into normalized event timelines, and allow natural-language claim extraction through an air-gapped local model abstraction. Crucially, we introduce a **Deterministic Verification Engine** that independently validates extracted claims against persisted evidence records using parameterized, read-only SQL queries.*
+> *ForensicLens solves this by establishing a verifiable, offline-first forensic pipeline. We ingest raw forensic logs, seal them with SHA-256 cryptographic digests, parse them into normalized event timelines, and allow natural-language claim extraction through a local model provider. Crucially, we introduce a **Deterministic Verification Engine** that independently validates extracted claims against persisted evidence records using parameterized, read-only SQL queries.*
 >
 > *To complete the investigation, ForensicLens integrates an Indian Statutory Legal Knowledge Base with temporal assessment under the new Bharatiya Sakshya Adhiniyam, 2023. Today, I will demonstrate an end-to-end investigation of an unauthorized SSH brute-force intrusion, tracing raw log records directly to verified legal findings."*
 
@@ -229,9 +235,9 @@ Shows evaluators that the candidate understands log formats, normalization schem
 >
 > *Under the hood, this does not execute a slow, full-table `SQL LIKE %admin%` scan. Instead, ForensicLens leverages a dedicated SQLite FTS5 virtual table (`events_fts`) implementing the **Okapi BM25 ranking algorithm**.*
 >
-> *BM25 evaluates term frequency and inverse document frequency while normalizing for document length. Searching for `admin` returns all 8 relevant SSH authentication and session records in under 15 milliseconds.*
+> *BM25 evaluates term frequency and inverse document frequency while normalizing for document length. Searching for `admin` returns all 8 relevant SSH authentication and session records in under 15 milliseconds on the demonstration case dataset and environment (observed test result; not a general benchmark guarantee across arbitrary scales).*
 >
-> *Our production architecture also supports dense semantic vector retrieval using ChromaDB and BGE embeddings with Reciprocal Rank Fusion. However, in our air-gapped demonstration today, Keyword search provides complete, zero-dependency offline retrieval without requiring heavy neural network weights."*
+> *Our production architecture also supports dense semantic vector retrieval using ChromaDB and BGE embeddings with Reciprocal Rank Fusion. When operating in a lightweight or minimal offline test environment without pre-staged neural weights, Keyword search provides complete, zero-dependency local retrieval."*
 
 ### D. What Happens Internally
 * **Endpoint:** `POST /api/cases/CASE-DEMO/retrieval/search` (`backend/app/api/retrieval.py`).
@@ -265,9 +271,9 @@ CS evaluators love search algorithms. Explaining why FTS5 BM25 beats `LIKE %...%
 > *How does ForensicLens process this? We do not dump thousands of raw logs directly into an LLM context window, which would cause severe hallucinations and context overflow. Instead, we use a staged pipeline:*
 > 1. *First, the retrieval engine retrieves only the top-K relevant evidence snippets.*
 > 2. *Second, these snippets are formatted into an XML-delimited, bounded context.*
-> 3. *Third, our `ClaimExtractor` invokes an air-gapped local model abstraction.*
+> 3. *Third, our `ClaimExtractor` invokes a local model provider.*
 >
-> *In today's demonstration, to ensure 100% deterministic, offline reproducibility on standard hardware, we configure the system with `FakeLLMProvider`. It scans the structured prompt and synthesizes atomic claims grounded in actual log patterns. In production, this interface connects directly to a quantized GGUF model via our `LlamaCppProvider`."*
+> *In our demonstration, the primary path executes our local GGUF model via `LlamaCppProvider` using llama.cpp bindings entirely in-process. In testing environments without pre-staged neural weights, `FakeLLMProvider` provides a deterministic regex-based fallback to verify the pipeline. Note that deterministic verification is separate from LLM extraction: the verification engine subsequently corroborates every extracted claim using non-LLM SQL rules against raw log bytes."*
 
 ### D. What Happens Internally
 * **Interface:** `BaseLLMProvider` (`backend/app/llm/provider.py`).
@@ -472,7 +478,7 @@ Use this version if the evaluator panel says: *"You only have 5 minutes, show us
   *"All 5 verified findings appear here. Each finding links through a complete provenance chain: Finding $\to$ Claim $\to$ Evidence ID $\to$ Line Number $\to$ Raw Log Snippet."*
 * **Minute 5: Legal Mapping & Conclusion (Legal):**
   Click **Legal Mapping** (`/legal`) $\to$ Search `BSA Section 63`.
-  *"Finally, we bridge evidence to Indian cyber law. BSA Section 63 governs electronic admissibility. Our temporal engine checks commencement dates under BNSS transitional provisions to ensure legal validity. In summary, ForensicLens delivers verifiable, air-gapped forensics."*
+  *"Finally, we bridge evidence to Indian cyber law. BSA Section 63 governs electronic admissibility. Our temporal engine checks commencement dates under BNSS transitional provisions to ensure legal validity. In summary, ForensicLens delivers verifiable, offline-first forensics."*
 
 ---
 

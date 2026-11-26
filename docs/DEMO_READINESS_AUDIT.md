@@ -1,4 +1,4 @@
-﻿# ForensicLens â€” Emergency Demo Readiness Audit
+# ForensicLens â€” Emergency Demo Readiness Audit
 
 **Audit Date:** November 23, 2026
 **Target Demonstration:** Tomorrow
@@ -17,7 +17,7 @@ However, this emergency audit identified **one critical showstopper (P0)** and *
 2. **P1 (Operational Risk):** In the Evidence Retrieval Explorer (`/retrieval`), the default search mode is `HYBRID_RERANKED`. Because `sentence_transformers` is not installed in the Python environment, hybrid/semantic searches fail with HTTP 503 (`ModelNotReadyError`). Conversely, **Keyword Search (`KEYWORD_ONLY`) works immediately and returns 8 relevant records**.
 3. **P1 (UI Messaging):** The primary sidebar navigation (`navigation.ts`) still flags Legal Mapping as `availability: "preview"` with the tooltip `"UI preview â€” no backend endpoint yet"`, contradicting the completed B4.3.5 backend and frontend delivery.
 4. **P1 (Demo Data State):** Demo case `CASE-3E876C3B` currently contains **0 claims** and **0 verified findings**. The Claim Verification and Findings pages initially show empty states unless the presenter performs an in-demo extraction or the case is pre-populated.
-5. **P1 (LLM Availability):** The `models/` directory does not contain local GGUF model weights. The system is currently configured to run with `FORENSICLENS_LLM_PROVIDER=fake` (`FakeLLMProvider`), which successfully extracts deterministic claims from OpenSSH logs without external weights or cloud calls.
+5. **P1 (LLM Availability):** The `models/` directory does not contain local GGUF model weights. The system is currently configured to run with `LLM_PROVIDER=fake` (`FakeLLMProvider`), which successfully extracts deterministic claims from OpenSSH logs without external weights or cloud calls.
 
 ---
 
@@ -31,7 +31,7 @@ The backend runs on Python 3.10 and requires FastAPI and Uvicorn.
 cd "d:\5th sem\forensiclens"
 
 # Set deterministic offline provider
-$env:FORENSICLENS_LLM_PROVIDER="fake"
+$env:LLM_PROVIDER="fake"
 $env:ENVIRONMENT="development"
 
 # Start backend on 127.0.0.1:8000
@@ -120,23 +120,23 @@ npm run dev
 - **Expected Behavior:**
   Presenter either needs to demonstrate the live extraction action or have a curated set of verified claims visible immediately.
 - **Smallest Safe Fix:**
-  Include "Extract Claims" and "Verify Claim" as explicit live demonstration steps in the presenter script. With `FORENSICLENS_LLM_PROVIDER=fake`, live extraction runs in <500ms and generates 3 grounded claims from the auth log.
+  Include "Extract Claims" and "Verify Claim" as explicit live demonstration steps in the presenter script. With `LLM_PROVIDER=fake`, extraction completed in under 500ms in observed demonstration test runs on the sample log, generating 3 grounded claims from the auth log (observed test result; not a general performance guarantee).
 - **Verification Method:**
   Clicking "Extract Claims" on `/claims` creates structured claims in case.db.
 
 #### Finding P1-4: Missing GGUF Model Artifacts in `models/`
 - **File / Component:** `backend/app/config.py`, `models/`
 - **Reproduction Steps:**
-  1. Set `$env:FORENSICLENS_LLM_PROVIDER="llama_cpp"`.
+  1. Set `$env:LLM_PROVIDER="llama_cpp"`.
   2. Attempt claim extraction.
 - **Actual Observed Behavior:**
   Backend fails with HTTP 503 because model directory does not exist.
 - **Expected Behavior:**
   Clean extraction.
 - **Smallest Safe Fix:**
-  Keep `$env:FORENSICLENS_LLM_PROVIDER="fake"` for tomorrow's demo. The `FakeLLMProvider` is deterministic, air-gapped, requires zero GPU/RAM overhead, and extracts authentic claims from OpenSSH logs.
+  Keep `$env:LLM_PROVIDER="fake"` for fallback or initial testing. The `FakeLLMProvider` is deterministic, does not use an external inference service, requires no GPU and avoids loading large neural-network model weights, and extracts authentic claims from OpenSSH logs. (Note: In the final acceptance run, the local Qwen GGUF model was activated for the live demonstration).
 - **Verification Method:**
-  Verify `$env:FORENSICLENS_LLM_PROVIDER` evaluates to `"fake"`.
+  Verify `$env:LLM_PROVIDER` evaluates to `"fake"`.
 
 ---
 
@@ -207,7 +207,7 @@ Follow this exact sequence for a flawless live project demonstration:
 #### Step 1: System Health & Architecture Overview
 - Navigate to `http://127.0.0.1:3000/dashboard`.
 - Point out the **"Backend online"** indicator and **"API MODE"** status badge in the top navigation.
-- Highlight the **Offline-First & Air-Gapped architecture**: Zero external telemetry, local SQLite storage, strict evidence immutability.
+- Highlight the **Offline-First & Local-Inference architecture**: Local inference avoiding cloud LLM APIs, local SQLite storage, evidence integrity and tamper detection (noting that physical air-gapping requires hardware network disconnection).
 
 #### Step 2: Active Case Scope
 - View the active case card: **CASE-3E876C3B** (*SSH Unauthorized Access Demo*).
@@ -266,7 +266,7 @@ Follow this exact sequence for a flawless live project demonstration:
 |---|---|---|
 | **Clicking "Search" with "Hybrid + rerank" in Retrieval Explorer** | HTTP 503 (`sentence_transformers` missing) | Always select **"Keyword"** tab before searching evidence. |
 | **Opening Legal Mapping on unupgraded `CASE-3E876C3B`** | HTTP 500 (Table missing) | Execute Fix Step 1 (`upgrade_case_db`) before demo. |
-| **Switching LLM Provider to `llama_cpp` in settings** | HTTP 503 (`models/` empty) | Keep `$env:FORENSICLENS_LLM_PROVIDER="fake"`. |
+| **Switching LLM Provider to `llama_cpp` in settings** | HTTP 503 (`models/` empty) | Keep `$env:LLM_PROVIDER="fake"`. |
 | **Navigating to `/investigation` or `/audit`** | Visual placeholder only | Focus demonstration on Workspace, Analysis, and Legal modules. |
 
 ---
