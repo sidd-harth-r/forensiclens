@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_case_connection, get_verified_case_dir, require_api_auth
+from app.audit.service import AuditService
 from app.privacy.gateway import PrivacyGateway, get_case_privacy_config, set_case_privacy_config
 
 router = APIRouter(
@@ -84,7 +85,11 @@ def pseudonymize_case_text(
 
 
 @router.post("/reidentify")
-def reidentify_case_text(case_id: str, payload: ReidentifyRequest) -> dict[str, Any]:
+def reidentify_case_text(
+    case_id: str,
+    payload: ReidentifyRequest,
+    conn: sqlite3.Connection = Depends(get_case_connection),
+) -> dict[str, Any]:
     case_dir = get_verified_case_dir(case_id)
     gw = PrivacyGateway(level="L1")
     try:
@@ -94,6 +99,16 @@ def reidentify_case_text(case_id: str, payload: ReidentifyRequest) -> dict[str, 
             case_dir=case_dir,
             authorized=payload.authorized,
         )
+        if isinstance(conn, sqlite3.Connection):
+            AuditService.record_event(
+                conn,
+                case_id,
+                event_type="PRIVACY_REIDENTIFIED",
+                actor_id="examiner",
+                object_type="PRIVACY_VAULT",
+                object_id=case_id,
+                metadata={"replacements": count},
+            )
         return {"caseId": case_id, "restoredText": restored, "replacements": count}
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))

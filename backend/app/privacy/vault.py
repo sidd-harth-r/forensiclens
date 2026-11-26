@@ -110,7 +110,9 @@ class CasePrivacyVault:
         envelope["case_id"] = self.case_id
         envelope["version"] = "1.0"
         vault_path = self.case_dir / ".privacy_vault.json"
-        vault_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+        tmp_path = self.case_dir / ".privacy_vault.json.tmp"
+        tmp_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+        os.replace(tmp_path, vault_path)
 
     def tokenize(self, category: str, original_value: str) -> str:
         """

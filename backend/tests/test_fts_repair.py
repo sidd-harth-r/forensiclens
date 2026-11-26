@@ -227,8 +227,9 @@ def test_applied_migration_files_are_unchanged():
 
 def test_migration_006_is_the_latest_and_only_rebuilds():
     files = dict(database._get_migration_files())
-    assert max(files) == database.SCHEMA_VERSION == 6
+    assert max(files) == database.SCHEMA_VERSION == 7
     assert files[6].name == "006_rebuild_raw_records_fts.sql"
+    assert files[7].name == "007_case_legal_mappings.sql"
     statements = [
         database._strip_sql_comments(s) for s in database._split_sql_statements(files[6].read_text(encoding="utf-8"))
     ]
@@ -272,9 +273,9 @@ def test_populated_v1_database_upgrades_to_v6_with_working_search(tmp_path, monk
     report = upgrade_case_db(case["db"])
 
     assert report.verified, report.issues
-    assert report.applied_migrations == [2, 3, 4, 5, 6]
-    assert (report.from_version, report.to_version) == (1, 6)
-    assert _version(case["db"]) == 6
+    assert report.applied_migrations == [2, 3, 4, 5, 6, 7]
+    assert (report.from_version, report.to_version) == (1, 7)
+    assert _version(case["db"]) == 7
     _assert_preserved(before, _table_snapshot(case["db"]))
 
     # The actual index (not the content table) holds every raw record.
@@ -303,7 +304,7 @@ def test_v4_database_with_empty_raw_records_fts_is_repaired(tmp_path, monkeypatc
 
     report = upgrade_case_db(case["db"])
     assert report.verified, report.issues
-    assert report.applied_migrations == [5, 6]
+    assert report.applied_migrations == [5, 6, 7]
     assert _docsize(case["db"], "raw_records_fts") == len(DEMO_LINES)
     assert _raw_matches(case["db"], "password") == [_raw_id(ev, n) for n in PASSWORD_LINES]
     assert all(c.ok for c in _fts_checks(case["db"]).values())
@@ -321,7 +322,7 @@ def test_already_populated_index_is_rebuilt_identically(tmp_path, monkeypatch):
 
     report = upgrade_case_db(case["db"])
     assert report.verified, report.issues
-    assert report.applied_migrations == [5, 6]
+    assert report.applied_migrations == [5, 6, 7]
     assert {q: _raw_matches(case["db"], q) for q in queries} == results_before
     assert _docsize(case["db"], "raw_records_fts") == len(DEMO_LINES)
 
@@ -465,7 +466,7 @@ def test_real_case_copy_upgrades_with_search_and_hashes_preserved(tmp_path):
 
     report = upgrade_case_db(db, backup_dir=tmp_path / "bk")
     assert report.verified, report.issues
-    assert _version(db) == 6
+    assert _version(db) == 7
     _assert_preserved(before, _table_snapshot(db))
     assert all(c["issues"] == [] and c["integrity"] == "ok" for c in report.fts_checks)
 
