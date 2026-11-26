@@ -19,8 +19,22 @@ from app.api.retrieval import router as retrieval_router
 from app.api.claims import router as claims_router
 from app.api.legal import router as legal_router, case_router as case_legal_router
 from app.api.reports import router as reports_router
-from app.config import get_llm_settings
-from app.llm.factory import shutdown_llm_provider
+from app.api.intelligence import router as intelligence_router
+from app.api.investigation import router as investigation_router
+from app.api.privacy import router as privacy_router
+from app.api.behaviour import router as behaviour_router
+from app.api.audit import router as audit_router
+from app.api.bench import router as bench_router
+from app.api.workflow import router as workflow_router
+from app.config import (
+    DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_RERANKER_MODEL,
+    OFFLINE_MODE,
+    SOFTWARE_VERSION,
+    get_llm_settings,
+    is_auth_required,
+)
+from app.llm.factory import get_llm_provider, shutdown_llm_provider
 
 logger = logging.getLogger(__name__)
 
@@ -70,11 +84,35 @@ app.include_router(claims_router)
 app.include_router(legal_router)
 app.include_router(case_legal_router)
 app.include_router(reports_router)
+app.include_router(intelligence_router)
+app.include_router(investigation_router)
+app.include_router(privacy_router)
+app.include_router(behaviour_router)
+app.include_router(audit_router)
+app.include_router(bench_router)
+app.include_router(workflow_router)
 
 
 @app.get("/health")
+@app.get("/api/health")
 def health_check():
+    """Return service, local AI model, offline-mode, and authentication readiness."""
+    llm_settings = get_llm_settings()
+    model_file_exists = False
+    if llm_settings.provider == "llama_cpp" and llm_settings.model_path:
+        p = llm_settings.models_dir / llm_settings.model_path
+        model_file_exists = p.is_file()
     return {
         "status": "ok",
         "service": "forensiclens-backend",
+        "version": SOFTWARE_VERSION,
+        "offlineMode": OFFLINE_MODE,
+        "authRequired": is_auth_required(),
+        "models": {
+            "llmProvider": llm_settings.provider,
+            "llmModelPath": llm_settings.model_path,
+            "llmModelAvailable": model_file_exists if llm_settings.provider == "llama_cpp" else True,
+            "embeddingModel": DEFAULT_EMBEDDING_MODEL,
+            "rerankerModel": DEFAULT_RERANKER_MODEL,
+        },
     }

@@ -17,7 +17,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.api.deps import get_verified_case_dir, validate_identifier
+from app.api.deps import get_verified_case_dir, require_api_auth, validate_identifier
 from app.api.retrieval import get_retrieval_orchestrator
 from app.config import get_cases_dir, get_llm_settings, get_retain_raw_llm_output
 from app.llm.factory import get_llm_provider
@@ -68,7 +68,11 @@ from app.verification.schemas import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/cases/{case_id}/claims", tags=["Claims"])
+router = APIRouter(
+    prefix="/api/cases/{case_id}/claims",
+    tags=["Claims"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 # Injectable module singletons
 _claim_extractor: Optional[ClaimExtractor] = None
