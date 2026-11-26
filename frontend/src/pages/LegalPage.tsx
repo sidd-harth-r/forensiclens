@@ -241,8 +241,8 @@ export function LegalPage() {
       if (!isResponseCurrent()) return;
 
       setProvisions(res.provisions);
-      if (res.provisions.length > 0 && expandedIds.size === 0) {
-        setExpandedIds(new Set([res.provisions[0].mappingId]));
+      if (res.provisions.length > 0) {
+        setExpandedIds((prev) => (prev.size === 0 ? new Set([res.provisions[0].mappingId]) : prev));
       }
     } catch (err) {
       if (controller.signal.aborted || !isResponseCurrent()) return;
@@ -252,7 +252,7 @@ export function LegalPage() {
         setLoadingProvisions(false);
       }
     }
-  }, [caseId, isLive, statusFilter, expandedIds.size]);
+  }, [caseId, isLive, statusFilter]);
 
   // Case switching safeguard: reset transient dialogs and reload provisions
   useEffect(() => {
