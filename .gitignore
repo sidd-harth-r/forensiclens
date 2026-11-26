@@ -62,3 +62,12 @@ Thumbs.db
 
 # Jupyter
 .ipynb_checkpoints/
+
+# Workflow runtime state (analogous to data/cases/ - runtime-generated, machine-specific)
+data/workflows/
+
+# Development-time scratch scripts, benchmark outputs, and intermediate artifacts
+scratch/
+
+# Stale patch files (applied changes are tracked in source files)
+reports-diff.txt
