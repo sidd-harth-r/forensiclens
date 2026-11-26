@@ -14,7 +14,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.deps import get_verified_case_dir, validate_identifier
+from app.api.deps import get_verified_case_dir, require_api_auth, validate_identifier
 from app.config import get_cases_dir
 from app.retrieval.embeddings import ModelNotReadyError
 from app.retrieval.schemas import (
@@ -28,7 +28,11 @@ from app.retrieval.service import RetrievalOrchestrator
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/cases/{case_id}/retrieval", tags=["Retrieval"])
+router = APIRouter(
+    prefix="/api/cases/{case_id}/retrieval",
+    tags=["Retrieval"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 # Global orchestrator instance (lazily initialized)
 _orchestrator: Optional[RetrievalOrchestrator] = None

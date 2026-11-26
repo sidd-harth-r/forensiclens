@@ -34,7 +34,11 @@ from app.retrieval.embeddings import (
     BaseEmbeddingModel,
     LocalBGEEmbeddingModel,
 )
-from app.retrieval.fusion import FusedSearchResult, reciprocal_rank_fusion
+from app.retrieval.fusion import (
+    FusedSearchResult,
+    reciprocal_rank_fusion,
+    weighted_fusion,
+)
 from app.retrieval.lexical import LexicalSearchResult, LexicalSearchService
 from app.retrieval.reranker import (
     BaseReranker,
@@ -42,6 +46,7 @@ from app.retrieval.reranker import (
     rerank_candidates,
 )
 from app.retrieval.schemas import (
+    FusionStrategy,
     RetrievalIndexRequest,
     RetrievalIndexResponse,
     RetrievalMode,
@@ -231,6 +236,9 @@ class RetrievalOrchestrator:
         """
         Execute end-to-end forensic evidence retrieval under the selected mode.
         """
+        import time
+
+        t_start = time.perf_counter()
         db_path = self._get_case_db_path(cases_dir, case_id)
         if not db_path.is_file():
             raise FileNotFoundError(f"Case database '{case_id}' not found.")
@@ -245,6 +253,33 @@ class RetrievalOrchestrator:
             lex_limit = request.lexical_candidates or DEFAULT_LEXICAL_CANDIDATES
             sem_limit = request.semantic_candidates or DEFAULT_SEMANTIC_CANDIDATES
             rerank_limit = request.rerank_candidates or DEFAULT_RERANK_CANDIDATES
+
+            def _to_result_item(doc, final_rank: int, lex_rank=None, sem_rank=None, fusion_score=None, rerank_score=None) -> RetrievalResultItem:
+                return RetrievalResultItem(
+                    documentId=doc.document_id,
+                    rawRecordId=doc.raw_record_id,
+                    eventId=doc.event_id,
+                    evidenceId=doc.evidence_id,
+                    originalFilename=doc.original_filename,
+                    recordNo=doc.record_no,
+                    lineNumber=doc.line_number,
+                    byteStart=doc.byte_start,
+                    byteEnd=doc.byte_end,
+                    text=doc.raw_text,
+                    timestamp=doc.timestamp,
+                    eventType=doc.event_type,
+                    severity=doc.severity,
+                    user=doc.user_value,
+                    srcIp=doc.src_ip,
+                    srcIpScope=getattr(doc, "src_ip_scope", None),
+                    host=getattr(doc, "host", None),
+                    source=getattr(doc, "source", None),
+                    lexicalRank=lex_rank,
+                    semanticRank=sem_rank,
+                    rrfScore=fusion_score,
+                    rerankScore=rerank_score,
+                    finalRank=final_rank,
+                )
 
             # -------------------------------------------------------------
             # Branch A: Lexical Retrieval
@@ -261,39 +296,22 @@ class RetrievalOrchestrator:
 
             # Short-circuit KEYWORD_ONLY
             if mode == RetrievalMode.KEYWORD_ONLY:
-                items: list[RetrievalResultItem] = []
-                for rank_idx, lex in enumerate(lexical_results[:top_k], start=1):
-                    doc = lex.document
-                    items.append(
-                        RetrievalResultItem(
-                            documentId=doc.document_id,
-                            rawRecordId=doc.raw_record_id,
-                            eventId=doc.event_id,
-                            evidenceId=doc.evidence_id,
-                            originalFilename=doc.original_filename,
-                            recordNo=doc.record_no,
-                            lineNumber=doc.line_number,
-                            byteStart=doc.byte_start,
-                            byteEnd=doc.byte_end,
-                            text=doc.raw_text,
-                            timestamp=doc.timestamp,
-                            eventType=doc.event_type,
-                            severity=doc.severity,
-                            user=doc.user_value,
-                            srcIp=doc.src_ip,
-                            lexicalRank=lex.rank,
-                            semanticRank=None,
-                            rrfScore=None,
-                            rerankScore=None,
-                            finalRank=rank_idx,
-                        )
-                    )
+                items = [
+                    _to_result_item(lex.document, rank_idx, lex_rank=lex.rank)
+                    for rank_idx, lex in enumerate(lexical_results[:top_k], start=1)
+                ]
                 return RetrievalSearchResponse(
                     items=items,
                     total=len(items),
                     retrievalMode=mode,
                     query=request.query,
                     caseId=case_id,
+                    diagnostics={
+                        "fusionStrategy": "NONE",
+                        "lexicalCandidatesCount": len(lexical_results),
+                        "semanticCandidatesCount": 0,
+                        "latencyMs": round((time.perf_counter() - t_start) * 1000.0, 2),
+                    },
                 )
 
             # -------------------------------------------------------------
@@ -345,11 +363,18 @@ class RetrievalOrchestrator:
                         rid = s.metadata.get("raw_record_id")
                         doc = doc_map.get(rid) if rid else None
                         if doc:
-                            # Apply time range filters if requested
                             if request.filters:
-                                if request.filters.from_time and doc.timestamp and doc.timestamp < request.filters.from_time:
+                                if request.filters.from_time and (not doc.timestamp or doc.timestamp < request.filters.from_time):
                                     continue
-                                if request.filters.to_time and doc.timestamp and doc.timestamp > request.filters.to_time:
+                                if request.filters.to_time and (not doc.timestamp or doc.timestamp > request.filters.to_time):
+                                    continue
+                                if getattr(request.filters, "src_ip_scope", None) and (
+                                    not doc.src_ip_scope or doc.src_ip_scope.upper() != request.filters.src_ip_scope.upper()
+                                ):
+                                    continue
+                                if getattr(request.filters, "host", None) and doc.host != request.filters.host:
+                                    continue
+                                if getattr(request.filters, "source", None) and doc.source != request.filters.source:
                                     continue
                             semantic_results.append(
                                 SemanticSearchResult(
@@ -364,127 +389,96 @@ class RetrievalOrchestrator:
 
             # Short-circuit SEMANTIC_ONLY
             if mode == RetrievalMode.SEMANTIC_ONLY:
-                items = []
-                for rank_idx, sem in enumerate(semantic_results[:top_k], start=1):
-                    doc = sem.document
-                    if not doc:
-                        continue
-                    items.append(
-                        RetrievalResultItem(
-                            documentId=doc.document_id,
-                            rawRecordId=doc.raw_record_id,
-                            eventId=doc.event_id,
-                            evidenceId=doc.evidence_id,
-                            originalFilename=doc.original_filename,
-                            recordNo=doc.record_no,
-                            lineNumber=doc.line_number,
-                            byteStart=doc.byte_start,
-                            byteEnd=doc.byte_end,
-                            text=doc.raw_text,
-                            timestamp=doc.timestamp,
-                            eventType=doc.event_type,
-                            severity=doc.severity,
-                            user=doc.user_value,
-                            srcIp=doc.src_ip,
-                            lexicalRank=None,
-                            semanticRank=sem.rank,
-                            rrfScore=None,
-                            rerankScore=None,
-                            finalRank=rank_idx,
-                        )
-                    )
+                items = [
+                    _to_result_item(sem.document, rank_idx, sem_rank=sem.rank)
+                    for rank_idx, sem in enumerate(semantic_results[:top_k], start=1)
+                    if sem.document is not None
+                ]
                 return RetrievalSearchResponse(
                     items=items,
                     total=len(items),
                     retrievalMode=mode,
                     query=request.query,
                     caseId=case_id,
+                    diagnostics={
+                        "fusionStrategy": "NONE",
+                        "lexicalCandidatesCount": 0,
+                        "semanticCandidatesCount": len(semantic_results),
+                        "latencyMs": round((time.perf_counter() - t_start) * 1000.0, 2),
+                    },
                 )
 
             # -------------------------------------------------------------
-            # Branch C: Reciprocal Rank Fusion (HYBRID & HYBRID_RERANKED)
+            # Branch C: Candidate Fusion (RRF or Weighted)
             # -------------------------------------------------------------
-            fused_candidates = reciprocal_rank_fusion(
-                lexical_results,
-                semantic_results,
-                k=DEFAULT_RRF_K,
-                limit=rerank_limit if mode == RetrievalMode.HYBRID_RERANKED else top_k,
-            )
+            fusion_strategy = getattr(request, "fusion_strategy", FusionStrategy.RRF) or FusionStrategy.RRF
+            fusion_limit = rerank_limit if mode == RetrievalMode.HYBRID_RERANKED else top_k
+            if fusion_strategy == FusionStrategy.WEIGHTED:
+                fused_candidates = weighted_fusion(
+                    lexical_results,
+                    semantic_results,
+                    lexical_weight=getattr(request, "lexical_weight", 0.4),
+                    semantic_weight=getattr(request, "semantic_weight", 0.6),
+                    limit=fusion_limit,
+                )
+            else:
+                fused_candidates = reciprocal_rank_fusion(
+                    lexical_results,
+                    semantic_results,
+                    k=DEFAULT_RRF_K,
+                    limit=fusion_limit,
+                )
 
             # Short-circuit HYBRID (without reranker)
             if mode == RetrievalMode.HYBRID:
-                items = []
-                for rank_idx, fused in enumerate(fused_candidates[:top_k], start=1):
-                    doc = fused.document
-                    items.append(
-                        RetrievalResultItem(
-                            documentId=doc.document_id,
-                            rawRecordId=doc.raw_record_id,
-                            eventId=doc.event_id,
-                            evidenceId=doc.evidence_id,
-                            originalFilename=doc.original_filename,
-                            recordNo=doc.record_no,
-                            lineNumber=doc.line_number,
-                            byteStart=doc.byte_start,
-                            byteEnd=doc.byte_end,
-                            text=doc.raw_text,
-                            timestamp=doc.timestamp,
-                            eventType=doc.event_type,
-                            severity=doc.severity,
-                            user=doc.user_value,
-                            srcIp=doc.src_ip,
-                            lexicalRank=fused.lexical_rank,
-                            semanticRank=fused.semantic_rank,
-                            rrfScore=fused.rrf_score,
-                            rerankScore=None,
-                            finalRank=rank_idx,
-                        )
+                items = [
+                    _to_result_item(
+                        fused.document,
+                        rank_idx,
+                        lex_rank=fused.lexical_rank,
+                        sem_rank=fused.semantic_rank,
+                        fusion_score=fused.rrf_score,
                     )
+                    for rank_idx, fused in enumerate(fused_candidates[:top_k], start=1)
+                ]
                 return RetrievalSearchResponse(
                     items=items,
                     total=len(items),
                     retrievalMode=mode,
                     query=request.query,
                     caseId=case_id,
+                    diagnostics={
+                        "fusionStrategy": fusion_strategy.value,
+                        "lexicalCandidatesCount": len(lexical_results),
+                        "semanticCandidatesCount": len(semantic_results),
+                        "fusedCandidatesCount": len(fused_candidates),
+                        "latencyMs": round((time.perf_counter() - t_start) * 1000.0, 2),
+                    },
                 )
 
             # -------------------------------------------------------------
             # Branch D: Cross-Encoder Reranking (HYBRID_RERANKED)
             # -------------------------------------------------------------
+            t_rerank = time.perf_counter()
             reranked = rerank_candidates(
                 self._reranker,
                 request.query,
                 fused_candidates,
                 candidate_limit=rerank_limit,
             )
+            rerank_ms = (time.perf_counter() - t_rerank) * 1000.0
 
-            items = []
-            for item in reranked[:top_k]:
-                doc = item.fused_result.document
-                items.append(
-                    RetrievalResultItem(
-                        documentId=doc.document_id,
-                        rawRecordId=doc.raw_record_id,
-                        eventId=doc.event_id,
-                        evidenceId=doc.evidence_id,
-                        originalFilename=doc.original_filename,
-                        recordNo=doc.record_no,
-                        lineNumber=doc.line_number,
-                        byteStart=doc.byte_start,
-                        byteEnd=doc.byte_end,
-                        text=doc.raw_text,
-                        timestamp=doc.timestamp,
-                        eventType=doc.event_type,
-                        severity=doc.severity,
-                        user=doc.user_value,
-                        srcIp=doc.src_ip,
-                        lexicalRank=item.fused_result.lexical_rank,
-                        semanticRank=item.fused_result.semantic_rank,
-                        rrfScore=item.fused_result.rrf_score,
-                        rerankScore=item.rerank_score,
-                        finalRank=item.final_rank,
-                    )
+            items = [
+                _to_result_item(
+                    item.fused_result.document,
+                    item.final_rank,
+                    lex_rank=item.fused_result.lexical_rank,
+                    sem_rank=item.fused_result.semantic_rank,
+                    fusion_score=item.fused_result.rrf_score,
+                    rerank_score=item.rerank_score,
                 )
+                for item in reranked[:top_k]
+            ]
 
             return RetrievalSearchResponse(
                 items=items,
@@ -492,6 +486,15 @@ class RetrievalOrchestrator:
                 retrievalMode=mode,
                 query=request.query,
                 caseId=case_id,
+                diagnostics={
+                    "fusionStrategy": fusion_strategy.value,
+                    "lexicalCandidatesCount": len(lexical_results),
+                    "semanticCandidatesCount": len(semantic_results),
+                    "fusedCandidatesCount": len(fused_candidates),
+                    "rerankLatencyMs": round(rerank_ms, 2),
+                    "latencyMs": round((time.perf_counter() - t_start) * 1000.0, 2),
+                    "rerankerScoreNote": "Raw cross-encoder score; not a calibrated probability.",
+                },
             )
         finally:
             close_case_db(conn)

@@ -119,6 +119,9 @@ class LexicalSearchService:
                 e.severity,
                 e.user_value,
                 e.src_ip,
+                e.src_ip_scope,
+                e.host,
+                e.source,
                 e.process,
                 e.message,
                 COALESCE(ef.original_name, 'unknown') AS original_filename
@@ -161,6 +164,18 @@ class LexicalSearchService:
             if filters.src_ip:
                 sql_parts.append("AND (e.src_ip = ? OR r.raw_text LIKE ?)")
                 params.extend([filters.src_ip, f"%{filters.src_ip}%"])
+
+            if getattr(filters, "src_ip_scope", None):
+                sql_parts.append("AND e.src_ip_scope = ?")
+                params.append(filters.src_ip_scope.upper())
+
+            if getattr(filters, "host", None):
+                sql_parts.append("AND e.host = ?")
+                params.append(filters.host)
+
+            if getattr(filters, "source", None):
+                sql_parts.append("AND e.source = ?")
+                params.append(filters.source)
 
             if filters.from_time:
                 sql_parts.append("AND COALESCE(e.timestamp_utc, e.timestamp_original) >= ?")

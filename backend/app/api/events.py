@@ -14,9 +14,13 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
-from app.api.deps import get_case_connection, validate_identifier
+from app.api.deps import get_case_connection, require_api_auth, validate_identifier
 
-router = APIRouter(prefix="/api/cases/{case_id}/events", tags=["Events"])
+router = APIRouter(
+    prefix="/api/cases/{case_id}/events",
+    tags=["Events"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 
 class ForensicEventResponse(BaseModel):
@@ -125,6 +129,9 @@ def list_case_events(
     severity: Optional[str] = Query(default=None, description="Filter by severity level"),
     user: Optional[str] = Query(default=None, description="Filter by username"),
     src_ip: Optional[str] = Query(default=None, description="Filter by source IP address"),
+    src_ip_scope: Optional[str] = Query(default=None, description="Filter by IP scope (PUBLIC, PRIVATE, LOOPBACK, LINK_LOCAL, UNKNOWN)"),
+    host: Optional[str] = Query(default=None, description="Filter by source host"),
+    source: Optional[str] = Query(default=None, description="Filter by log source / parser name"),
     from_time: Optional[str] = Query(default=None, alias="from", description="ISO start timestamp"),
     to_time: Optional[str] = Query(default=None, alias="to", description="ISO end timestamp"),
     conn: sqlite3.Connection = Depends(get_case_connection),
@@ -149,6 +156,12 @@ def list_case_events(
         user = None
     if not isinstance(src_ip, str):
         src_ip = None
+    if not isinstance(src_ip_scope, str):
+        src_ip_scope = None
+    if not isinstance(host, str):
+        host = None
+    if not isinstance(source, str):
+        source = None
     if not isinstance(from_time, str):
         from_time = None
     if not isinstance(to_time, str):
@@ -185,6 +198,27 @@ def list_case_events(
         params.append(clean_ip)
         fallback_conditions.append("events.src_ip = ?")
         fallback_params.append(clean_ip)
+
+    if src_ip_scope and src_ip_scope.strip() and src_ip_scope.upper() != "ALL":
+        clean_scope = src_ip_scope.strip().upper()
+        conditions.append("events.src_ip_scope = ?")
+        params.append(clean_scope)
+        fallback_conditions.append("events.src_ip_scope = ?")
+        fallback_params.append(clean_scope)
+
+    if host and host.strip() and host.upper() != "ALL":
+        clean_host = host.strip()
+        conditions.append("events.host = ?")
+        params.append(clean_host)
+        fallback_conditions.append("events.host = ?")
+        fallback_params.append(clean_host)
+
+    if source and source.strip() and source.upper() != "ALL":
+        clean_src = source.strip()
+        conditions.append("events.source = ?")
+        params.append(clean_src)
+        fallback_conditions.append("events.source = ?")
+        fallback_params.append(clean_src)
 
     if from_time:
         cond = "(events.timestamp_utc >= ? OR events.timestamp_original >= ?)"

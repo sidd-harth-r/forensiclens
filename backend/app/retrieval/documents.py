@@ -37,6 +37,9 @@ class RetrievalDocument:
     severity: Optional[str] = None
     user_value: Optional[str] = None
     src_ip: Optional[str] = None
+    src_ip_scope: Optional[str] = None
+    host: Optional[str] = None
+    source: Optional[str] = None
     process: Optional[str] = None
     message: Optional[str] = None
 
@@ -90,6 +93,9 @@ class RetrievalDocument:
             "severity": self.severity or "",
             "user_value": self.user_value or "",
             "src_ip": self.src_ip or "",
+            "src_ip_scope": self.src_ip_scope or "",
+            "host": self.host or "",
+            "source": self.source or "",
         }
 
 
@@ -130,6 +136,9 @@ def build_retrieval_document_from_row(row: sqlite3.Row) -> RetrievalDocument:
         severity=row["severity"] if "severity" in row.keys() else None,
         user_value=row["user_value"] if "user_value" in row.keys() else None,
         src_ip=row["src_ip"] if "src_ip" in row.keys() else None,
+        src_ip_scope=row["src_ip_scope"] if "src_ip_scope" in row.keys() else None,
+        host=row["host"] if "host" in row.keys() else None,
+        source=row["source"] if "source" in row.keys() else None,
         process=row["process"] if "process" in row.keys() else None,
         message=row["message"] if "message" in row.keys() else None,
     )
@@ -166,6 +175,9 @@ def fetch_retrieval_documents(
             e.severity,
             e.user_value,
             e.src_ip,
+            e.src_ip_scope,
+            e.host,
+            e.source,
             e.process,
             e.message,
             COALESCE(ef.original_name, 'unknown') AS original_filename

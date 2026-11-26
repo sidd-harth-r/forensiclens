@@ -8,7 +8,7 @@ filtering, and document representation adhering to API conventions.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -22,6 +22,14 @@ class RetrievalMode(str, Enum):
     HYBRID_RERANKED = "HYBRID_RERANKED"
 
 
+class FusionStrategy(str, Enum):
+    """
+    Fusion method for combining lexical and semantic retrieval candidates.
+    """
+    RRF = "RRF"
+    WEIGHTED = "WEIGHTED"
+
+
 class RetrievalFilters(BaseModel):
     """
     Structured query filters applied across structured attributes.
@@ -32,6 +40,9 @@ class RetrievalFilters(BaseModel):
     severity: Optional[str] = Field(None, description="Event severity filter (INFO, WARNING, ERROR, CRITICAL)")
     user: Optional[str] = Field(None, description="Target username / actor filter")
     src_ip: Optional[str] = Field(None, alias="srcIp", description="Source IP address filter")
+    src_ip_scope: Optional[str] = Field(None, alias="srcIpScope", description="Source IP scope filter (PUBLIC, PRIVATE, LOOPBACK, LINK_LOCAL, UNKNOWN)")
+    host: Optional[str] = Field(None, description="Source hostname filter")
+    source: Optional[str] = Field(None, description="Log source / parser filter")
     from_time: Optional[str] = Field(None, alias="fromTime", description="ISO 8601 UTC lower bound")
     to_time: Optional[str] = Field(None, alias="toTime", description="ISO 8601 UTC upper bound")
     evidence_id: Optional[str] = Field(None, alias="evidenceId", description="Evidence file identifier filter")
@@ -49,6 +60,9 @@ class RetrievalSearchRequest(BaseModel):
     semantic_candidates: int = Field(50, alias="semanticCandidates", ge=1, le=200, description="Number of semantic candidates to retrieve")
     rerank_candidates: int = Field(30, alias="rerankCandidates", ge=1, le=100, description="Number of top candidates passed to the reranker")
     mode: RetrievalMode = Field(RetrievalMode.HYBRID, description="Retrieval evaluation mode")
+    fusion_strategy: FusionStrategy = Field(FusionStrategy.RRF, alias="fusionStrategy", description="Fusion strategy (RRF or WEIGHTED)")
+    lexical_weight: float = Field(0.4, alias="lexicalWeight", ge=0.0, le=1.0, description="Weight for lexical channel when fusionStrategy is WEIGHTED")
+    semantic_weight: float = Field(0.6, alias="semanticWeight", ge=0.0, le=1.0, description="Weight for semantic channel when fusionStrategy is WEIGHTED")
     filters: Optional[RetrievalFilters] = Field(None, description="Optional structured metadata filters")
 
 
@@ -73,10 +87,13 @@ class RetrievalResultItem(BaseModel):
     severity: Optional[str] = Field(None, description="Event severity classification")
     user: Optional[str] = Field(None, description="Associated user identity")
     src_ip: Optional[str] = Field(None, alias="srcIp", description="Source IP address")
+    src_ip_scope: Optional[str] = Field(None, alias="srcIpScope", description="Classified source IP scope")
+    host: Optional[str] = Field(None, description="Source hostname")
+    source: Optional[str] = Field(None, description="Log source identifier")
     lexical_rank: Optional[int] = Field(None, alias="lexicalRank", description="1-based rank in lexical search results")
     semantic_rank: Optional[int] = Field(None, alias="semanticRank", description="1-based rank in semantic search results")
-    rrf_score: Optional[float] = Field(None, alias="rrfScore", description="Reciprocal Rank Fusion score")
-    rerank_score: Optional[float] = Field(None, alias="rerankScore", description="Cross-encoder relevance score")
+    rrf_score: Optional[float] = Field(None, alias="rrfScore", description="Fusion score (RRF or weighted fusion)")
+    rerank_score: Optional[float] = Field(None, alias="rerankScore", description="Raw cross-encoder logit/activation score (not a calibrated probability)")
     final_rank: int = Field(..., alias="finalRank", description="Final 1-based output rank")
 
 
@@ -91,6 +108,7 @@ class RetrievalSearchResponse(BaseModel):
     retrieval_mode: RetrievalMode = Field(..., alias="retrievalMode", description="Executed retrieval mode")
     query: str = Field(..., description="Original query string")
     case_id: str = Field(..., alias="caseId", description="Scoping case identifier")
+    diagnostics: Optional[dict[str, Any]] = Field(None, description="Retrieval timing and fusion diagnostics")
 
 
 class RetrievalIndexRequest(BaseModel):
