@@ -26,7 +26,8 @@
 - **L1**: Masks emails, passwords/secrets/Bearer tokens, Indian PAN/Aadhaar patterns, and phone numbers.
 - **L2**: Adds consistent HMAC pseudonymization of usernames, hostnames, and globally routable PUBLIC IPv4 literals.
 - **L3**: Redacts all IPs (including PRIVATE), users, hosts, emails, and secrets (achieving 0/5 synthetic PII needle leakage in Bench-lite).
-- Reversible mappings are stored outside SQLite in `case_dir/.privacy_vault.json`, encrypted via per-case 256-bit secret key (`case_dir/.privacy_key`) using SHA-256-CTR + HMAC-SHA256 integrity tags with explicit `case_id` binding. Unauthorized re-identification fails with HTTP `403`.
+- Reversible mappings are stored outside SQLite in `case_dir/.privacy_vault.json`, encrypted via per-case 256-bit secret key (`case_dir/.privacy_key`) using SHA-256-CTR + HMAC-SHA256 integrity tags with explicit `case_id` binding. Writes use atomic temporary-file swap (`os.replace`) for crash safety, and authorized re-identification logs a `PRIVACY_REIDENTIFIED` event into `audit_records`. Unauthorized re-identification fails with HTTP `403`.
+- **Cryptographic Review & Planned v2 Migration**: Because `cryptography` is not installed in `backend/.venv`, v1 uses stdlib SHA-256-CTR + Encrypt-then-MAC (`HMAC-SHA256` with separate derived `enc`/`mac` keys). For production hardening once `cryptography` is approved/installed, migrate to version `"2.0"` envelopes using `AESGCM` (`AES-256-GCM` with 96-bit random nonce and AAD binding `case_id` + `version`), OS keystore/KEK wrapping for `.privacy_key`, and 48-bit+ collision-checked tokens.
 
 ## 6. Immutable Audit Chain & Evidence Tamper Detection
 - `audit_records` computes sequential canonical SHA-256 `record_hash` linking each row to `prev_hash`. `POST /audit/verify` detects payload edits, sequence gaps/deletions, and reordered rows.

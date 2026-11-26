@@ -23,11 +23,9 @@ $env:PYTHONPATH="backend"; & "backend\.venv\Scripts\python.exe" -m pytest `
 ```
 - **Observed Outcome:** `37 passed in 12.77s` (0 failed, 0 skipped).
 
-### Partition B — Pre-Existing Core Regression Partition
-Command executed across 16 existing core modules (`test_database.py`, `test_evidence.py`, `test_parsers.py`, `test_parser_persistence.py`, `test_api.py`, `test_timeline.py`, `test_sessions.py`, `test_retrieval_lexical.py`, `test_retrieval_fusion.py`, `test_retrieval_api.py`, `test_claim_extractor.py`, `test_verification_engine.py`, `test_legal_corpus.py`, `test_case_legal_service.py`, `test_reports.py`, `test_fts_repair.py`):
-- **Observed Outcome:** `247 passed, 1 skipped, 5 failed in 34.67s`.
-  - All tests in the first 15 files passed (`242 passed`, `1 skipped` in `test_evidence.py` platform/symlink condition).
-  - The 5 failures occur strictly in pre-existing `test_fts_repair.py` assertions hardcoded to `SCHEMA_VERSION == 6` (`applied_migrations == [2, 3, 4, 5, 6]`), predating migration `007_case_legal_mappings.sql` (`SCHEMA_VERSION == 7`, present before our session). Note also pre-existing `test_claims_schema.py::TestMigration003Fresh::test_schema_version_is_current` checks `SCHEMA_VERSION == 6`.
+### Partition B — Pre-Existing Core Regression Partition (Resolved)
+- Initial run across 16 existing core modules: `247 passed, 1 skipped, 5 failed in 34.67s`, where the 5 failures were stale `SCHEMA_VERSION == 6` assertions in `test_fts_repair.py` from pre-milestone migration `007_case_legal_mappings.sql` (`SCHEMA_VERSION == 7`).
+- After updating those 5 stale assertions in `test_fts_repair.py` and 1 stale assertion in `test_claims_schema.py` to `SCHEMA_VERSION == 7`, re-running both suites achieved **`60 passed in 5.21s`** (0 failed).
 
 ### Partition C — Real Local Embedding & Reranker Retrieval Regression
 Earlier run covering `test_retrieval_lexical.py`, `test_retrieval_fusion.py`, `test_retrieval_api.py`, `test_retrieval_reranker.py`, `test_retrieval_semantic.py`, `test_api.py`:
