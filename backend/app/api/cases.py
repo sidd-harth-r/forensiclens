@@ -9,14 +9,18 @@ from __future__ import annotations
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import validate_identifier
+from app.api.deps import require_api_auth, validate_identifier
 from app.cases.service import create_case, get_case, list_cases
 from app.config import get_cases_dir
 
-router = APIRouter(prefix="/api/cases", tags=["Cases"])
+router = APIRouter(
+    prefix="/api/cases",
+    tags=["Cases"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 
 class CaseResponse(BaseModel):

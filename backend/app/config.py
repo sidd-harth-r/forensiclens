@@ -18,6 +18,37 @@ SAFE_ID_REGEX = re.compile(r"^[A-Za-z0-9_\-]+$")
 # Project root: directory containing 'backend' and 'data'
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
+SOFTWARE_VERSION = "0.2.0"
+
+
+def get_max_upload_bytes() -> int:
+    """Return configured maximum evidence upload size in bytes (default 50 MiB)."""
+    raw = os.environ.get("MAX_UPLOAD_BYTES", "").strip()
+    if raw:
+        try:
+            val = int(raw)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return 50 * 1024 * 1024
+
+
+def get_api_token() -> Optional[str]:
+    """Return configured local API authentication token (never logged)."""
+    raw = os.environ.get("FORENSICLENS_API_TOKEN", "").strip()
+    return raw or None
+
+
+def is_auth_required() -> bool:
+    """Return True when API token authentication is required."""
+    env = os.environ.get("ENVIRONMENT", os.environ.get("FORENSICLENS_ENV", "development")).lower()
+    if env in ("production", "prod"):
+        return True
+    if get_api_token() is not None:
+        return True
+    return os.environ.get("REQUIRE_AUTH", "false").strip().lower() in ("true", "1", "yes")
+
 
 def get_data_dir() -> Path:
     """Return configured data root directory."""

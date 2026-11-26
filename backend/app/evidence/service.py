@@ -114,7 +114,7 @@ def detect_media_type_and_format(
     elif ext in (".log", ".txt"):
         fmt = "TXT"
         guessed_type = guessed_type or "text/plain"
-    elif ext == ".json":
+    elif ext in (".json", ".jsonl", ".ndjson"):
         fmt = "JSON"
         guessed_type = guessed_type or "application/json"
     elif ext == ".csv":
@@ -550,4 +550,128 @@ def verify_evidence_integrity(
     )
     conn.commit()
     return True
+
+
+def verify_evidence_integrity_detailed(
+    conn: sqlite3.Connection,
+    case_dir: str | Path,
+    case_id: str,
+    evidence_id: str,
+) -> dict:
+    """
+    On-demand cryptographic verification returning structured result and recording
+    mismatch or missing-artifact findings into `integrity_findings`.
+    """
+    import json
+
+    row = conn.execute(
+        "SELECT case_id, object_hash, original_name FROM evidence_files WHERE evidence_id = ?",
+        (evidence_id,),
+    ).fetchone()
+    if not row or row[0] != case_id:
+        raise EvidenceNotFoundError(
+            f"Evidence record '{evidence_id}' not found in case '{case_id}'."
+        )
+
+    expected_hash = row[1]
+    original_name = row[2]
+    artifact_path = get_evidence_path(case_dir, evidence_id)
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    if not artifact_path.exists():
+        finding_id = f"INT_{uuid.uuid4().hex[:12].upper()}"
+        conn.execute(
+            """
+            INSERT INTO integrity_findings (
+                integrity_finding_id, case_id, evidence_id, finding_type, severity,
+                start_event_id, end_event_id, details_json, detector_version, created_at
+            ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+            """,
+            (
+                finding_id,
+                case_id,
+                evidence_id,
+                "MISSING_ARTIFACT",
+                "CRITICAL",
+                json.dumps(
+                    {
+                        "evidence_id": evidence_id,
+                        "original_name": original_name,
+                        "expected_hash": expected_hash,
+                    }
+                ),
+                "1.0.0",
+                now_utc,
+            ),
+        )
+        conn.commit()
+        return {
+            "evidenceId": evidence_id,
+            "caseId": case_id,
+            "verified": False,
+            "status": "MISSING",
+            "expectedHash": expected_hash,
+            "actualHash": None,
+            "verifiedAt": now_utc,
+            "message": f"Evidence artifact '{evidence_id}' is missing from immutable vault.",
+        }
+
+    actual_hash = compute_sha256(artifact_path)
+    if actual_hash != expected_hash:
+        finding_id = f"INT_{uuid.uuid4().hex[:12].upper()}"
+        conn.execute(
+            """
+            INSERT INTO integrity_findings (
+                integrity_finding_id, case_id, evidence_id, finding_type, severity,
+                start_event_id, end_event_id, details_json, detector_version, created_at
+            ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+            """,
+            (
+                finding_id,
+                case_id,
+                evidence_id,
+                "HASH_MISMATCH",
+                "CRITICAL",
+                json.dumps(
+                    {
+                        "evidence_id": evidence_id,
+                        "original_name": original_name,
+                        "expected_hash": expected_hash,
+                        "actual_hash": actual_hash,
+                    }
+                ),
+                "1.0.0",
+                now_utc,
+            ),
+        )
+        conn.commit()
+        return {
+            "evidenceId": evidence_id,
+            "caseId": case_id,
+            "verified": False,
+            "status": "MISMATCH",
+            "expectedHash": expected_hash,
+            "actualHash": actual_hash,
+            "verifiedAt": now_utc,
+            "message": (
+                f"Cryptographic mismatch detected for {evidence_id}: "
+                f"expected {expected_hash}, computed {actual_hash}."
+            ),
+        }
+
+    conn.execute(
+        "UPDATE evidence_files SET hash_verified_at = ? WHERE evidence_id = ?",
+        (now_utc, evidence_id),
+    )
+    conn.commit()
+    return {
+        "evidenceId": evidence_id,
+        "caseId": case_id,
+        "verified": True,
+        "status": "VERIFIED",
+        "expectedHash": expected_hash,
+        "actualHash": actual_hash,
+        "verifiedAt": now_utc,
+        "message": f"SHA-256 verification succeeded for {evidence_id}.",
+    }
 

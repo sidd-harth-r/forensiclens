@@ -14,7 +14,13 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_case_connection, get_verified_case_dir, validate_identifier
+from app.api.deps import (
+    get_case_connection,
+    get_verified_case_dir,
+    require_api_auth,
+    validate_identifier,
+)
+from app.config import get_max_upload_bytes
 from app.evidence.service import (
     DuplicateEvidenceError,
     EvidenceIngestionError,
@@ -22,6 +28,7 @@ from app.evidence.service import (
     get_evidence,
     ingest_evidence,
     list_evidence,
+    verify_evidence_integrity_detailed,
 )
 from app.parsers.persistence import (
     AlreadyPersistedError,
@@ -37,7 +44,22 @@ from app.parsers.service import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/cases/{case_id}/evidence", tags=["Evidence"])
+router = APIRouter(
+    prefix="/api/cases/{case_id}/evidence",
+    tags=["Evidence"],
+    dependencies=[Depends(require_api_auth)],
+)
+
+
+class EvidenceIntegrityVerificationResponse(BaseModel):
+    evidenceId: str
+    caseId: str
+    verified: bool
+    status: str  # VERIFIED, MISMATCH, MISSING
+    expectedHash: str
+    actualHash: Optional[str] = None
+    verifiedAt: str
+    message: str
 
 
 class EvidenceResponse(BaseModel):
@@ -51,6 +73,7 @@ class EvidenceResponse(BaseModel):
     parserStatus: str
     totalLines: Optional[int] = None
     parsedLines: Optional[int] = None
+    coverageRatio: Optional[float] = None
     hashVerifiedAt: Optional[str] = None
     createdAt: str
     storagePath: Optional[str] = None
@@ -71,12 +94,16 @@ class ProcessEvidenceResponse(BaseModel):
     rawRecordsCount: int = 0
     eventsCount: int = 0
     unparsedRecordsCount: int = 0
+    coverageRatio: float = 0.0
     status: str
     errorSummary: Optional[str] = None
 
 
 def _to_response(record: EvidenceRecord) -> EvidenceResponse:
     """Map internal EvidenceRecord dataclass to API response model."""
+    cov: Optional[float] = None
+    if record.total_lines and record.total_lines > 0 and record.parsed_lines is not None:
+        cov = round(record.parsed_lines / record.total_lines, 4)
     return EvidenceResponse(
         evidenceId=record.evidence_id,
         caseId=record.case_id,
@@ -88,6 +115,7 @@ def _to_response(record: EvidenceRecord) -> EvidenceResponse:
         parserStatus=record.parser_status,
         totalLines=record.total_lines,
         parsedLines=record.parsed_lines,
+        coverageRatio=cov,
         hashVerifiedAt=record.hash_verified_at,
         createdAt=record.created_at,
         storagePath=record.storage_path,
@@ -154,6 +182,7 @@ def upload_case_evidence(
             source=file.file,
             original_name=original_filename,
             format_name=format_name,
+            max_bytes=get_max_upload_bytes(),
         )
 
         if auto_process:
@@ -222,6 +251,8 @@ def process_case_evidence_endpoint(
             parser_name_or_format=parser_name,
         )
 
+        parsed_ok = max(0, result.raw_records_count - result.unparsed_records_count)
+        cov = round(parsed_ok / result.raw_records_count, 4) if result.raw_records_count > 0 else 0.0
         return ProcessEvidenceResponse(
             caseId=result.case_id,
             evidenceId=result.evidence_id,
@@ -230,6 +261,7 @@ def process_case_evidence_endpoint(
             rawRecordsCount=result.raw_records_count,
             eventsCount=result.events_count,
             unparsedRecordsCount=result.unparsed_records_count,
+            coverageRatio=cov,
             status=result.status,
             errorSummary=result.error_summary,
         )
@@ -257,4 +289,35 @@ def process_case_evidence_endpoint(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Evidence processing failed: {e}",
+        ) from e
+
+
+@router.post(
+    "/{evidence_id}/verify",
+    response_model=EvidenceIntegrityVerificationResponse,
+    summary="Cryptographically re-verify stored evidence artifact against persisted SHA-256",
+)
+def verify_case_evidence_endpoint(
+    case_id: str,
+    evidence_id: str,
+    conn: sqlite3.Connection = Depends(get_case_connection),
+) -> EvidenceIntegrityVerificationResponse:
+    """
+    On-demand cryptographic integrity verification (FR-03).
+    Re-computes SHA-256 of the immutable vault object and compares against the
+    persisted digest; records MISMATCH / MISSING in integrity_findings.
+    """
+    validate_identifier(case_id, "case_id")
+    validate_identifier(evidence_id, "evidence_id")
+    case_dir = get_verified_case_dir(case_id)
+    try:
+        res = verify_evidence_integrity_detailed(conn, case_dir, case_id, evidence_id)
+        return EvidenceIntegrityVerificationResponse(**res)
+    except Exception as e:
+        from app.evidence.service import EvidenceNotFoundError as EvNF
+        if isinstance(e, EvNF):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Integrity verification failed: {e}",
         ) from e
