@@ -23,8 +23,10 @@ from app.api.deps import (
     get_case_connection,
     get_readonly_case_connection,
     get_verified_case_dir,
+    require_api_auth,
     validate_identifier,
 )
+from app.reports.certificate import generate_bsa_sec63_certificate_draft
 from app.reports.schemas import (
     GenerateReportRequest,
     ReportListResponse,
@@ -38,7 +40,11 @@ from app.reports.service import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/cases/{case_id}/reports", tags=["Reports"])
+router = APIRouter(
+    prefix="/api/cases/{case_id}/reports",
+    tags=["Reports"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 
 @router.post(
@@ -205,3 +211,27 @@ def view_report_content_endpoint(
         return Response(content=content, media_type="application/json")
     else:
         return PlainTextResponse(content=content)
+
+
+@router.get("/certificate-draft", summary="Generate BSA Section 63 draft certificate (GET)")
+@router.post("/certificate-draft", summary="Generate BSA Section 63 draft certificate (POST)")
+def generate_certificate_draft_endpoint(
+    case_id: str,
+    custodian_name: Optional[str] = Query(default=None),
+    expert_name: Optional[str] = Query(default=None),
+    device_particulars: Optional[str] = Query(default=None),
+    conn: sqlite3.Connection = Depends(get_readonly_case_connection),
+) -> dict:
+    """
+    Generate a clearly watermarked DRAFT BSA Section 63(4) electronic evidence
+    certificate template grounded in case evidence SHA-256 digests and integrity warnings.
+    """
+    validate_identifier(case_id, "case_id")
+    kwargs = {}
+    if isinstance(custodian_name, str) and custodian_name.strip():
+        kwargs["custodian_name"] = custodian_name.strip()
+    if isinstance(expert_name, str) and expert_name.strip():
+        kwargs["expert_name"] = expert_name.strip()
+    if isinstance(device_particulars, str) and device_particulars.strip():
+        kwargs["device_particulars"] = device_particulars.strip()
+    return generate_bsa_sec63_certificate_draft(conn, case_id, **kwargs)

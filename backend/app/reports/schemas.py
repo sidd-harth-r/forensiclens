@@ -135,6 +135,11 @@ class InvestigationReportData(BaseModel):
     claims: List[ReportClaimItem] = Field(default_factory=list)
     findings: List[ReportFindingItem] = Field(default_factory=list)
     legal_context: List[LegalContextItem] = Field(default_factory=list, alias="legalContext")
+    entities_summary: List[Dict[str, Any]] = Field(default_factory=list, alias="entitiesSummary")
+    behaviours_summary: List[Dict[str, Any]] = Field(default_factory=list, alias="behavioursSummary")
+    integrity_findings: List[Dict[str, Any]] = Field(default_factory=list, alias="integrityFindings")
+    reproducibility_details: Dict[str, Any] = Field(default_factory=dict, alias="reproducibilityDetails")
+    certificate_draft_notice: Optional[str] = Field(None, alias="certificateDraftNotice")
     limitations: ReportLimitations
     reproducibility: ReproducibilityManifest
 

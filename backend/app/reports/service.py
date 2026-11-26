@@ -788,6 +788,34 @@ def assemble_report_data(
     else:
         audit_head_hash = hashlib.sha256(f"GENESIS:{case_id}:{case_db_path.name}".encode("utf-8")).hexdigest()
 
+    # Additional PRD intelligence sections: Entities, Behaviours, Integrity Findings & Reproducibility
+    entities_summary: List[Dict[str, Any]] = []
+    behaviours_summary: List[Dict[str, Any]] = []
+    integrity_findings: List[Dict[str, Any]] = []
+    try:
+        from app.correlation.entities import list_case_entities
+        from app.behaviour.mapper import list_case_behaviours
+        from app.correlation.integrity import list_case_integrity_findings
+
+        entities_summary = list_case_entities(conn, case_id)[:30]
+        behaviours_summary = list_case_behaviours(conn, case_id)[:30]
+        integrity_findings = list_case_integrity_findings(conn, case_id)[:30]
+    except Exception:
+        pass
+
+    repro_details: Dict[str, Any] = {}
+    try:
+        from app.audit.reproducibility import build_reproducibility_manifest
+
+        repro_details = build_reproducibility_manifest(conn, case_id, case_db_path=case_db_path)
+    except Exception:
+        repro_details = {}
+
+    cert_notice = (
+        "BSA Section 63(4) Electronic Evidence Certificate DRAFT is available via "
+        f"POST /api/cases/{case_id}/reports/certificate-draft (requires human review & signature)."
+    )
+
     reproducibility = ReproducibilityManifest(
         caseDbSha256=case_db_sha256,
         auditHeadHash=audit_head_hash,
@@ -834,6 +862,11 @@ def assemble_report_data(
         claims=claims,
         findings=findings,
         legalContext=legal_context,
+        entitiesSummary=entities_summary,
+        behavioursSummary=behaviours_summary,
+        integrityFindings=integrity_findings,
+        reproducibilityDetails=repro_details,
+        certificateDraftNotice=cert_notice,
         limitations=limitations,
         reproducibility=reproducibility,
     )
@@ -958,6 +991,15 @@ def render_markdown_report(data: InvestigationReportData) -> str:
     lines.append("")
     lines.append("### File Integrity Verification")
     lines.append("The SHA-256 digest of this file is recorded in the SQLite `reports` table (column: `content_hash`).")
+    if data.entities_summary or data.behaviours_summary or data.integrity_findings:
+        lines.append("")
+        lines.append("## 8. Entities, Behaviours & Integrity Indicators")
+        lines.append(f"- **Extracted Entities:** {len(data.entities_summary)}")
+        lines.append(f"- **Mapped ATT&CK Behaviours:** {len(data.behaviours_summary)}")
+        lines.append(f"- **Integrity Findings:** {len(data.integrity_findings)}")
+    if data.certificate_draft_notice:
+        lines.append("")
+        lines.append(f"> **BSA Section 63 Draft Notice:** {data.certificate_draft_notice}")
     lines.append("To verify against the case ledger:")
     lines.append("```bash")
     lines.append(f"sha256sum {data.reproducibility.report_path}")
@@ -1053,6 +1095,21 @@ def generate_and_persist_report(
         ),
     )
     conn.commit()
+
+    try:
+        from app.audit.service import AuditService
+
+        AuditService.record_event(
+            conn,
+            case_id,
+            event_type="REPORT_GENERATED",
+            actor_id=req.examiner_name or "system",
+            object_type="REPORT",
+            object_id=report_data.metadata.report_id,
+            metadata={"format": fmt.value, "contentHash": content_hash},
+        )
+    except Exception:
+        pass
 
     record = ReportRecord(
         reportId=report_data.metadata.report_id,
