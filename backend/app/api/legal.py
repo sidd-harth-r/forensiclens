@@ -22,9 +22,16 @@ from app.api.deps import (
     get_case_connection,
     get_current_examiner,
     get_legal_db_connection,
+    require_api_auth,
     validate_identifier,
 )
 from app.legal.case_service import CaseLegalService
+from app.legal.elements_engine import (
+    CaseLegalMapRequest,
+    evaluate_legal_elements_coverage,
+    map_case_legal_provisions,
+)
+from app.legal.validator import STATUTORY_CROSSWALK, validate_legal_ids
 from app.legal.models import (
     CaseLegalElementEvidenceItem,
     CaseLegalElementItem,
@@ -336,11 +343,30 @@ def assess_provision_temporal_status(
         )
 
 
+@router.get("/crosswalk", summary="Indian statutory crosswalk (IEA->BSA, IPC->BNS, CrPC->BNSS)")
+def get_statutory_crosswalk() -> dict:
+    """Return authoritative statutory replacement crosswalk across Indian cyber and criminal codes."""
+    return {"total": len(STATUTORY_CROSSWALK), "items": STATUTORY_CROSSWALK}
+
+
+@router.post("/validate-ids", summary="Closed-set legal provision ID validator")
+def validate_legal_ids_endpoint(
+    proposed_ids: list[str],
+    conn_legal: sqlite3.Connection = Depends(get_legal_db_connection),
+) -> dict:
+    """Validate candidate legal IDs strictly against loaded legal_kb provisions."""
+    return validate_legal_ids(proposed_ids, conn_legal)
+
+
 # ---------------------------------------------------------------------------
 # Case-Scoped Legal Mapping Router (Milestone B4.3.5.3)
 # ---------------------------------------------------------------------------
 
-case_router = APIRouter(prefix="/api/cases/{case_id}/legal", tags=["Case Legal Mappings"])
+case_router = APIRouter(
+    prefix="/api/cases/{case_id}/legal",
+    tags=["Case Legal Mappings"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 
 @case_router.get(
@@ -531,3 +557,39 @@ def delete_case_provision_mapping(
         current_user=current_user,
         archive_only=archive_only,
     )
+
+
+@case_router.post(
+    "/map",
+    summary="Auto-map validated statutes to case and compute Elements Coverage Matrix",
+)
+def map_case_legal(
+    case_id: str,
+    payload: CaseLegalMapRequest,
+    conn_case: sqlite3.Connection = Depends(get_case_connection),
+    conn_legal: sqlite3.Connection = Depends(get_legal_db_connection),
+    current_user: str = Depends(get_current_examiner),
+) -> dict:
+    """Discover/validate statutes via closed corpus check, persist mappings, and compute element coverage."""
+    validate_identifier(case_id, "case_id")
+    return map_case_legal_provisions(
+        case_id=case_id,
+        request=payload,
+        conn_case=conn_case,
+        conn_legal=conn_legal,
+        current_user=current_user,
+    )
+
+
+@case_router.get(
+    "/elements-coverage",
+    summary="Compute automated statutory Elements Coverage Matrix for active case mappings",
+)
+def get_case_elements_coverage(
+    case_id: str,
+    conn_case: sqlite3.Connection = Depends(get_case_connection),
+    conn_legal: sqlite3.Connection = Depends(get_legal_db_connection),
+) -> dict:
+    """Return status-aware statutory element coverage matrix grounded in verified telemetry."""
+    validate_identifier(case_id, "case_id")
+    return evaluate_legal_elements_coverage(conn_case, conn_legal, case_id)
