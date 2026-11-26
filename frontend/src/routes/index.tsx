@@ -15,6 +15,7 @@ import { LegalPage } from "@/pages/LegalPage";
 import { ReportsPage } from "@/pages/ReportsPage";
 import { AuditPage } from "@/pages/AuditPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { InvestigationWorkflowPage } from "@/pages/InvestigationWorkflowPage";
 
 export const router = createBrowserRouter([
   {
@@ -28,6 +29,14 @@ export const router = createBrowserRouter([
       {
         path: "dashboard",
         element: <DashboardPage />,
+      },
+      {
+        path: "workflow",
+        element: <InvestigationWorkflowPage />,
+      },
+      {
+        path: "new-investigation",
+        element: <InvestigationWorkflowPage />,
       },
       {
         path: "cases",

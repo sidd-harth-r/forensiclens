@@ -14,6 +14,7 @@ import {
   History,
   FileText,
   Settings,
+  Sparkles,
 } from "lucide-react";
 import type { Case } from "@/types/case";
 
@@ -42,6 +43,13 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Workspace",
     items: [
       { label: "Overview", to: "/dashboard", icon: LayoutDashboard, availability: "live" },
+      {
+        label: "New Investigation",
+        to: "/workflow",
+        icon: Sparkles,
+        availability: "live",
+        description: "Start unified end-to-end investigation workflow",
+      },
       { label: "Cases", to: "/cases", icon: FolderKanban, availability: "live" },
       {
         label: "Evidence",
