@@ -106,15 +106,15 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "preview",
-    label: "Preview modules",
+    id: "integrity",
+    label: "Integrity",
     items: [
       {
         label: "Audit Ledger",
         to: "/audit",
         icon: History,
-        availability: "preview",
-        description: "UI preview — no backend endpoint yet",
+        availability: "live",
+        description: "Hash-chained audit log and chain verification",
       },
     ],
   },

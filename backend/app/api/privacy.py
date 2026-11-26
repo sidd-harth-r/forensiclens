@@ -4,13 +4,20 @@ Privacy & Pseudonymization Gateway API Router (FR-30).
 
 from __future__ import annotations
 
+import os
 import sqlite3
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import get_case_connection, get_verified_case_dir, require_api_auth
+from app.api.deps import (
+    get_case_connection,
+    get_current_examiner,
+    get_verified_case_dir,
+    is_production_mode,
+    require_api_auth,
+)
 from app.audit.service import AuditService
 from app.privacy.gateway import PrivacyGateway, get_case_privacy_config, set_case_privacy_config
 
@@ -34,7 +41,39 @@ class PseudonymizeRequest(BaseModel):
 
 class ReidentifyRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=50000)
-    authorized: bool = Field(False, description="Explicit authorization acknowledgment")
+    authorized: Optional[bool] = Field(
+        default=None,
+        description="Deprecated caller flag (ignored; server-side examiner authentication and authorization are enforced).",
+    )
+
+
+def _authorize_reidentify_examiner(current_examiner: Any) -> str:
+    """Enforce server-side examiner identity and authorization independently of request payload."""
+    if not isinstance(current_examiner, str) or not current_examiner.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required: Examiner identity must be provided.",
+        )
+    if is_production_mode():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Header-based examiner authentication is disabled in production environments.",
+        )
+    examiner = current_examiner.strip()
+    if examiner.lower() in ("system", "anonymous", "none"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="System or anonymous principals are not authorized to re-identify privacy vault tokens.",
+        )
+    allowed_raw = os.environ.get("FORENSICLENS_REIDENTIFY_ALLOWED_EXAMINERS", "").strip()
+    if allowed_raw:
+        allowed = {item.strip() for item in allowed_raw.split(",") if item.strip()}
+        if examiner not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Examiner '{examiner}' is not authorized to re-identify privacy vault tokens.",
+            )
+    return examiner
 
 
 @router.get("/config")
@@ -89,7 +128,9 @@ def reidentify_case_text(
     case_id: str,
     payload: ReidentifyRequest,
     conn: sqlite3.Connection = Depends(get_case_connection),
+    current_examiner: str = Depends(get_current_examiner),
 ) -> dict[str, Any]:
+    examiner_id = _authorize_reidentify_examiner(current_examiner)
     case_dir = get_verified_case_dir(case_id)
     gw = PrivacyGateway(level="L1")
     try:
@@ -97,18 +138,18 @@ def reidentify_case_text(
             payload.text,
             case_id=case_id,
             case_dir=case_dir,
-            authorized=payload.authorized,
+            authorized=True,
         )
         if isinstance(conn, sqlite3.Connection):
             AuditService.record_event(
                 conn,
                 case_id,
                 event_type="PRIVACY_REIDENTIFIED",
-                actor_id="examiner",
+                actor_id=examiner_id,
                 object_type="PRIVACY_VAULT",
                 object_id=case_id,
-                metadata={"replacements": count},
+                metadata={"replacements": count, "examinerId": examiner_id},
             )
-        return {"caseId": case_id, "restoredText": restored, "replacements": count}
+        return {"caseId": case_id, "restoredText": restored, "replacements": count, "examinerId": examiner_id}
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))

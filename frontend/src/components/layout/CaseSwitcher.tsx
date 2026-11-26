@@ -74,9 +74,11 @@ export function CaseSwitcher() {
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={`Active case: ${currentCase ? `${currentCase.caseId}, ${currentCase.name}` : label}. Change case`}
+        title={currentCase ? `Active case: ${currentCase.caseId} — ${currentCase.name}` : label}
         className={cn(
-          "flex h-8 max-w-[280px] items-center gap-2 rounded border border-border bg-surface-subtle px-2.5 text-left transition-colors",
-          "hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          "flex h-8 max-w-[260px] items-center gap-2 rounded border border-border bg-surface-subtle px-2.5 text-left transition-colors duration-150",
+          "hover:border-border-strong active:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          open && "border-border-strong bg-surface-muted",
           error && "border-status-danger/50"
         )}
       >
@@ -86,19 +88,24 @@ export function CaseSwitcher() {
           <FolderKanban className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
         )}
         <span className="min-w-0 leading-tight">
-          <span className="block truncate font-mono text-xs font-semibold text-text-primary">{label}</span>
+          <span className="block truncate font-mono text-xs font-semibold tabular-nums text-text-primary">
+            {label}
+          </span>
           {currentCase && (
             <span className="hidden truncate text-2xs text-text-muted lg:block">{currentCase.name}</span>
           )}
         </span>
-        <ChevronsUpDown className="ml-auto h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+        <ChevronsUpDown
+          className={cn("ml-auto h-3.5 w-3.5 shrink-0 text-text-muted transition-transform duration-150", open && "text-text-primary")}
+          aria-hidden="true"
+        />
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-overlay mt-1 w-[min(340px,calc(100vw-2rem))] animate-fade-in rounded-md border border-border bg-surface-raised shadow-overlay">
+        <div className="absolute left-0 top-full z-overlay mt-1.5 w-[min(340px,calc(100vw-2rem))] animate-scale-in rounded-md border border-border bg-surface-raised shadow-overlay">
           <div className="flex items-center justify-between border-b border-border-subtle px-3 py-2">
-            <span className="label-caps">Switch case</span>
-            <span className="font-mono text-2xs text-text-muted">{cases.length}</span>
+            <span className="label-caps">Switch active case</span>
+            <span className="font-mono text-2xs tabular-nums text-text-muted">{cases.length}</span>
           </div>
           {error ? (
             <p className="px-3 py-3 text-xs text-status-danger">{error}</p>
@@ -126,13 +133,16 @@ export function CaseSwitcher() {
                     onMouseEnter={() => setActiveIndex(i)}
                     onClick={() => choose(c.caseId)}
                     className={cn(
-                      "mx-1 flex cursor-pointer items-start justify-between gap-2 rounded px-2 py-1.5",
-                      i === activeIndex && "bg-surface-muted"
+                      "mx-1 flex cursor-pointer items-start justify-between gap-2 rounded px-2 py-1.5 transition-colors duration-100",
+                      i === activeIndex && "bg-surface-muted",
+                      selected && "bg-surface-subtle"
                     )}
                   >
                     <span className="min-w-0">
                       <span className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-text-primary">{c.caseId}</span>
+                        <span className="font-mono text-xs font-semibold tabular-nums text-text-primary">
+                          {c.caseId}
+                        </span>
                         <CaseStatusBadge status={c.status} />
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-text-muted">{c.name}</span>
@@ -147,7 +157,7 @@ export function CaseSwitcher() {
             <Link
               to="/cases"
               onClick={() => setOpen(false)}
-              className="block rounded px-2 py-1.5 text-xs text-text-secondary hover:bg-surface-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="block rounded px-2 py-1.5 text-xs text-text-secondary transition-colors hover:bg-surface-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Manage cases
             </Link>

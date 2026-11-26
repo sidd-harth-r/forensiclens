@@ -111,6 +111,7 @@ export default {
       },
       spacing: {
         sidebar: "15rem",
+        "sidebar-collapsed": "3.5rem",
         topbar: "3rem",
       },
       zIndex: {
@@ -126,15 +127,15 @@ export default {
           to: { transform: "translateX(0)", opacity: "1" },
         },
         "scale-in": {
-          from: { transform: "scale(0.98)", opacity: "0" },
-          to: { transform: "scale(1)", opacity: "1" },
+          from: { transform: "scale(0.98) translateY(-2px)", opacity: "0" },
+          to: { transform: "scale(1) translateY(0)", opacity: "1" },
         },
         shimmer: { "0%": { opacity: "0.5" }, "50%": { opacity: "1" }, "100%": { opacity: "0.5" } },
       },
       animation: {
-        "fade-in": "fade-in 150ms ease-out",
-        "slide-in-right": "slide-in-right 180ms ease-out",
-        "scale-in": "scale-in 150ms ease-out",
+        "fade-in": "fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "slide-in-right": "slide-in-right 180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "scale-in": "scale-in 150ms cubic-bezier(0.16, 1, 0.3, 1)",
         shimmer: "shimmer 1.6s ease-in-out infinite",
       },
     },

@@ -107,7 +107,7 @@ export function TabPanel({
       id={`${idPrefix}-panel-${id}`}
       aria-labelledby={`${idPrefix}-tab-${id}`}
       tabIndex={0}
-      className={cn("focus-visible:outline-none", className)}
+      className={cn("animate-fade-in focus-visible:outline-none", className)}
     >
       {children}
     </div>

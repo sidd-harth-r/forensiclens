@@ -337,7 +337,7 @@ export function SessionsPage() {
                         </div>
 
                         {isExpanded && (
-                          <ul id={listId} className="mt-2 divide-y divide-border-subtle overflow-hidden rounded border border-border">
+                          <ul id={listId} className="mt-2 animate-fade-in divide-y divide-border-subtle overflow-hidden rounded border border-border">
                             {session.events.map((ev: SessionEvent) => (
                               <li key={ev.eventId}>
                                 <button

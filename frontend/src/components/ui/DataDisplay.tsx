@@ -211,13 +211,13 @@ export function StatTile({
   active?: boolean;
   className?: string;
 }) {
-  const toneBar = {
-    default: "bg-border-strong",
-    success: "bg-status-success",
-    warning: "bg-status-warning",
-    danger: "bg-status-danger",
-    neutral: "bg-status-neutral",
-    accent: "bg-accent",
+  const toneBorder = {
+    default: "border-border",
+    success: "border-status-success/30",
+    warning: "border-status-warning/35",
+    danger: "border-status-danger/35",
+    neutral: "border-border",
+    accent: "border-accent/35",
   }[tone];
   const toneIcon = {
     default: "text-text-muted",
@@ -230,19 +230,18 @@ export function StatTile({
 
   const body = (
     <>
-      <span className={cn("absolute inset-y-0 left-0 w-0.5 rounded-l-md", toneBar, !active && "opacity-60")} aria-hidden="true" />
       <div className="flex items-center justify-between gap-2">
         <span className="label-caps truncate">{label}</span>
         {icon && <span className={cn("[&_svg]:h-3.5 [&_svg]:w-3.5", toneIcon)} aria-hidden="true">{icon}</span>}
       </div>
-      <div className="mt-1.5 font-mono text-2xl font-semibold leading-none tracking-tight text-text-primary">{value}</div>
+      <div className="mt-1.5 font-mono text-2xl font-semibold leading-none tracking-tight tabular-nums text-text-primary">{value}</div>
       {hint && <div className="mt-1.5 truncate text-2xs text-text-muted">{hint}</div>}
     </>
   );
 
   const base = cn(
-    "relative block w-full overflow-hidden rounded-md border bg-surface px-3.5 py-3 text-left",
-    active ? "border-border-strong bg-surface-subtle" : "border-border",
+    "relative block w-full overflow-hidden rounded-md border bg-surface px-3.5 py-3 text-left transition-colors duration-150",
+    active ? "border-accent bg-surface-subtle" : toneBorder,
     className
   );
 

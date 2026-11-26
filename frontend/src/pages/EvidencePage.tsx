@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 
 const FORMAT_FILTERS = ["ALL", "OPENSSH", "SYSLOG", "APACHE", "GENERIC"] as const;
 type FormatFilter = (typeof FORMAT_FILTERS)[number];
+type StatusFilter = "ALL" | "PARSED" | "PENDING" | "FAILED";
 
 const PARSER_FORMATS = [
   { value: "OPENSSH", label: "OpenSSH authentication log (auth.log)" },
@@ -47,6 +48,7 @@ export function EvidencePage() {
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [inspected, setInspected] = useState<EvidenceFile | null>(null);
 
   // Ingest modal
@@ -126,9 +128,14 @@ export function EvidencePage() {
         e.originalName.toLowerCase().includes(q) ||
         e.objectHash.toLowerCase().includes(q);
       const matchesFormat = formatFilter === "ALL" || e.format === formatFilter;
-      return matchesSearch && matchesFormat;
+      const matchesStatus =
+        statusFilter === "ALL" ||
+        (statusFilter === "PARSED" && (e.parserStatus === "PARSED" || e.parserStatus === "PARTIAL")) ||
+        (statusFilter === "PENDING" && e.parserStatus === "PENDING") ||
+        (statusFilter === "FAILED" && (e.parserStatus === "FAILED" || e.parserStatus === "UNSUPPORTED"));
+      return matchesSearch && matchesFormat && matchesStatus;
     });
-  }, [evidenceList, searchTerm, formatFilter]);
+  }, [evidenceList, searchTerm, formatFilter, statusFilter]);
 
   const stats = useMemo(() => {
     const parsed = evidenceList.filter((e) => e.parserStatus === "PARSED" || e.parserStatus === "PARTIAL").length;
@@ -172,7 +179,7 @@ export function EvidencePage() {
     }
   };
 
-  const filtersActive = searchTerm !== "" || formatFilter !== "ALL";
+  const filtersActive = searchTerm !== "" || formatFilter !== "ALL" || statusFilter !== "ALL";
 
   // Parsed lines / total lines as stored on the evidence record (backend parsed_lines /
   // total_lines). Event counts differ from parsed lines and are shown only in the
@@ -257,10 +264,36 @@ export function EvidencePage() {
       ) : (
         <>
           <section aria-label="Evidence summary" className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile label="Artifacts" value={loading ? "…" : evidenceList.length} hint={loading ? undefined : formatBytes(stats.bytes)} icon={<HardDrive />} />
-            <StatTile label="Parsed" value={loading ? "…" : stats.parsed} hint="Parsed or partial" tone="success" />
-            <StatTile label="Awaiting processing" value={loading ? "…" : stats.pending} tone={stats.pending > 0 ? "warning" : "default"} />
-            <StatTile label="Failed / unsupported" value={loading ? "…" : stats.failed} tone={stats.failed > 0 ? "danger" : "default"} />
+            <StatTile
+              label="Artifacts"
+              value={loading ? "…" : evidenceList.length}
+              hint={loading ? undefined : formatBytes(stats.bytes)}
+              icon={<HardDrive />}
+              active={statusFilter === "ALL"}
+              onClick={() => setStatusFilter("ALL")}
+            />
+            <StatTile
+              label="Parsed"
+              value={loading ? "…" : stats.parsed}
+              hint="Parsed or partial"
+              tone="success"
+              active={statusFilter === "PARSED"}
+              onClick={() => setStatusFilter((prev) => (prev === "PARSED" ? "ALL" : "PARSED"))}
+            />
+            <StatTile
+              label="Awaiting processing"
+              value={loading ? "…" : stats.pending}
+              tone={stats.pending > 0 ? "warning" : "default"}
+              active={statusFilter === "PENDING"}
+              onClick={() => setStatusFilter((prev) => (prev === "PENDING" ? "ALL" : "PENDING"))}
+            />
+            <StatTile
+              label="Failed / unsupported"
+              value={loading ? "…" : stats.failed}
+              tone={stats.failed > 0 ? "danger" : "default"}
+              active={statusFilter === "FAILED"}
+              onClick={() => setStatusFilter((prev) => (prev === "FAILED" ? "ALL" : "FAILED"))}
+            />
           </section>
 
           <Card className="overflow-hidden">
@@ -301,6 +334,7 @@ export function EvidencePage() {
                   if (filtersActive) {
                     setSearchTerm("");
                     setFormatFilter("ALL");
+                    setStatusFilter("ALL");
                   } else {
                     setShowUploadModal(true);
                   }
@@ -353,14 +387,14 @@ export function EvidencePage() {
                         <TableCell>
                           <HashValue value={ev.objectHash} label="SHA-256" />
                         </TableCell>
-                        <TableCell className="whitespace-nowrap text-right font-mono text-xs text-text-secondary">
+                        <TableCell className="whitespace-nowrap text-right font-mono text-xs tabular-nums text-text-secondary">
                           {formatBytes(ev.objectSizeBytes)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs">{renderCounts(ev)}</TableCell>
+                        <TableCell className="text-right font-mono text-xs tabular-nums">{renderCounts(ev)}</TableCell>
                         <TableCell>
                           <ParserStatusBadge status={status} />
                         </TableCell>
-                        <TableCell className="whitespace-nowrap font-mono text-2xs text-text-muted">
+                        <TableCell className="whitespace-nowrap font-mono text-2xs tabular-nums text-text-muted">
                           {formatDateTime(ev.createdAt)}
                         </TableCell>
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>

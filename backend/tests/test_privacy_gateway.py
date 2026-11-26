@@ -115,21 +115,113 @@ def test_l0_through_l3_masking_and_case_consistent_reidentification(privacy_case
     assert "TopSecretValue!" not in vault_raw
     assert "ABCDE1234F" not in vault_raw
 
-    # Unauthorized re-identification blocked
+    # Unauthenticated direct call (no examiner identity) fails closed with 401
+    # even if caller-supplied payload.authorized=True
     with pytest.raises(HTTPException) as auth_exc:
         reidentify_case_text(
             case_id=case_id,
-            payload=ReidentifyRequest(text=resp_a["transformedText"], authorized=False),
+            payload=ReidentifyRequest(text=resp_a["transformedText"], authorized=True),
+            conn=conn,
         )
-    assert auth_exc.value.status_code == 403
+    assert auth_exc.value.status_code == 401
 
-    # Authorized re-identification restores exact original text
+    # Authorized re-identification with server-verified examiner restores exact original text
     restored = reidentify_case_text(
         case_id=case_id,
-        payload=ReidentifyRequest(text=resp_a["transformedText"], authorized=True),
+        payload=ReidentifyRequest(text=resp_a["transformedText"], authorized=False),
+        conn=conn,
+        current_examiner="EXAMINER-1",
     )
     assert restored["restoredText"] == sample
     assert restored["replacements"] >= 5
+    assert restored["examinerId"] == "EXAMINER-1"
+
+    from app.audit.service import AuditService
+
+    audit_items = AuditService.list_records(conn, case_id)
+    reid_events = [a for a in audit_items if a["eventType"] == "PRIVACY_REIDENTIFIED"]
+    assert len(reid_events) == 1
+    assert reid_events[0]["actorId"] == "EXAMINER-1"
+
+
+def test_reidentify_http_auth_authorization_and_cross_case(privacy_case, tmp_path: Path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.privacy import router as privacy_router
+
+    case_id = privacy_case["case_id"]
+    case_dir = privacy_case["case_dir"]
+    conn = privacy_case["conn"]
+
+    # Create a second isolated case
+    other_case_id = "CASE-PRIV-02"
+    other_dir = tmp_path / "cases" / other_case_id
+    other_dir.mkdir(parents=True)
+    other_conn = initialize_case_db(other_dir / "case.db", other_case_id, "Other Case")
+    close_case_db(other_conn)
+
+    # Seed token in CASE-PRIV-01
+    masked, _ = PrivacyGateway("L2").pseudonymize_text(
+        "alice@corp.example logged in", case_id=case_id, case_dir=case_dir
+    )
+
+    test_app = FastAPI()
+    test_app.include_router(privacy_router)
+    client = TestClient(test_app)
+
+    # 1. Missing X-Examiner-Id -> 401 even when authorized=True in body
+    r_unauth = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        json={"text": masked, "authorized": True},
+    )
+    assert r_unauth.status_code == 401
+
+    # 2. Missing/invalid API token when FORENSICLENS_API_TOKEN is configured -> 401 / 403
+    monkeypatch.setenv("FORENSICLENS_API_TOKEN", "secret-token-123")
+    r_no_tok = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        headers={"X-Examiner-Id": "EXAMINER-1"},
+        json={"text": masked, "authorized": True},
+    )
+    assert r_no_tok.status_code == 401
+
+    # 3. Examiner not in server-side allowlist -> 403
+    monkeypatch.setenv("FORENSICLENS_REIDENTIFY_ALLOWED_EXAMINERS", "EXAMINER-LEAD")
+    r_forbid = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        headers={"X-Examiner-Id": "EXAMINER-1", "X-ForensicLens-Token": "secret-token-123"},
+        json={"text": masked, "authorized": True},
+    )
+    assert r_forbid.status_code == 403
+
+    # 4. Authorized allowlisted examiner -> 200 and authenticates via EXAMINER-LEAD
+    r_ok = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        headers={"X-Examiner-Id": "EXAMINER-LEAD", "X-ForensicLens-Token": "secret-token-123"},
+        json={"text": masked},
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json()["restoredText"] == "alice@corp.example logged in"
+    assert r_ok.json()["examinerId"] == "EXAMINER-LEAD"
+
+    # 5. Cross-case re-identification attempt against CASE-PRIV-02 must NOT decrypt CASE-PRIV-01 tokens
+    r_cross = client.post(
+        f"/api/cases/{other_case_id}/privacy/reidentify",
+        headers={"X-Examiner-Id": "EXAMINER-LEAD", "X-ForensicLens-Token": "secret-token-123"},
+        json={"text": masked},
+    )
+    assert r_cross.status_code == 200
+    assert r_cross.json()["replacements"] == 0
+    assert "alice@corp.example" not in r_cross.json()["restoredText"]
+
+    # 6. Production mode fails closed on header-based examiner identity -> 403
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    r_prod = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        headers={"X-Examiner-Id": "EXAMINER-LEAD", "X-ForensicLens-Token": "secret-token-123"},
+        json={"text": masked},
+    )
+    assert r_prod.status_code == 403
 
 
 def test_vault_hmac_tamper_and_cross_case_isolation(privacy_case, tmp_path: Path):

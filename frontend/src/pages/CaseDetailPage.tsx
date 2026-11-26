@@ -109,11 +109,24 @@ export function CaseDetailPage() {
         }
         description={caseItem.description || "No description recorded."}
         actions={
-          !isCurrentActive && (
-            <Button variant="primary" size="sm" onClick={() => setSelectedCaseId(caseItem.caseId)}>
-              Set as active case
-            </Button>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {!isCurrentActive && (
+              <Button variant="primary" size="sm" onClick={() => setSelectedCaseId(caseItem.caseId)}>
+                Set as active case
+              </Button>
+            )}
+            <LinkButton
+              to="/evidence"
+              variant={isCurrentActive ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => {
+                if (!isCurrentActive) setSelectedCaseId(caseItem.caseId);
+              }}
+            >
+              <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+              Evidence
+            </LinkButton>
+          </div>
         }
       />
 

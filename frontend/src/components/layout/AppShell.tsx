@@ -5,8 +5,17 @@ import { useTheme } from "@/context/ThemeContext";
 import { TopNav } from "./TopNav";
 import { Sidebar } from "./Sidebar";
 
+const SIDEBAR_COLLAPSED_KEY = "forensiclens-sidebar-collapsed";
+
 export function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
   const { theme } = useTheme();
   const location = useLocation();
 
@@ -26,16 +35,33 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [sidebarOpen]);
 
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+      } catch {
+        // Ignore storage errors in restricted contexts
+      }
+      return next;
+    });
+  };
+
   return (
     <div className="flex h-full min-h-0 bg-background font-sans text-text-primary antialiased">
       <a
         href="#main-content"
-        className="sr-only z-toast rounded bg-accent-solid px-3 py-2 text-xs font-medium text-accent-on focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+        className="sr-only z-30 rounded bg-accent-solid px-3 py-2 text-xs font-medium text-accent-on shadow-overlay focus:not-sr-only focus:fixed focus:left-3 focus:top-14"
       >
         Skip to content
       </a>
 
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebarCollapsed}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopNav onToggleSidebar={() => setSidebarOpen((p) => !p)} sidebarOpen={sidebarOpen} />

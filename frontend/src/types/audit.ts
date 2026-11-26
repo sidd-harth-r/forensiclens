@@ -4,12 +4,34 @@ export interface AuditRecord {
   sequenceNo: number;
   eventType: string;
   actorId: string;
-  objectType: string;
-  objectId: string;
+  objectType: string | null;
+  objectId: string | null;
   recordHash: string;
   prevHash: string | null;
   createdAt: string;
-  metadataJson: string;
+  metadata?: Record<string, unknown>;
+  metadataJson?: string;
+}
+
+export interface AuditListResponse {
+  caseId: string;
+  total: number;
+  items: AuditRecord[];
+}
+
+export interface AuditAnomaly {
+  auditId?: string;
+  sequenceNo?: number;
+  issue: string;
+  [key: string]: unknown;
+}
+
+export interface AuditChainVerification {
+  caseId: string;
+  valid: boolean;
+  recordCount: number;
+  headHash: string;
+  anomalies: AuditAnomaly[];
 }
 
 export interface AuditChainIntegrity {
@@ -20,4 +42,3 @@ export interface AuditChainIntegrity {
   headHash: string;
   verifiedAt: string;
 }
-

@@ -111,7 +111,28 @@ export function CasesPage() {
       {error && !isLoading ? (
         <ErrorState title="Failed to load cases" message={error} onRetry={refreshCases} />
       ) : (
-        <Card className="overflow-hidden">
+        <div className="space-y-4">
+          {!isLoading && cases.length > 0 && (
+            <section aria-label="Case repository summary" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-md border border-border bg-surface px-3.5 py-2.5">
+                <div className="label-caps">Total cases</div>
+                <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-text-primary">{counts.ALL}</div>
+              </div>
+              <div className="rounded-md border border-border bg-surface px-3.5 py-2.5">
+                <div className="label-caps">Open</div>
+                <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-accent-text">{counts.OPEN}</div>
+              </div>
+              <div className="rounded-md border border-border bg-surface px-3.5 py-2.5">
+                <div className="label-caps">Closed</div>
+                <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-text-secondary">{counts.CLOSED}</div>
+              </div>
+              <div className="rounded-md border border-border bg-surface px-3.5 py-2.5">
+                <div className="label-caps">Archived</div>
+                <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-text-muted">{counts.ARCHIVED}</div>
+              </div>
+            </section>
+          )}
+          <Card className="overflow-hidden">
           <FilterBar>
             <SearchField
               label="Search cases"
@@ -129,12 +150,12 @@ export function CasesPage() {
                 label: (
                   <>
                     {s === "ALL" ? "All" : s.charAt(0) + s.slice(1).toLowerCase()}
-                    <span className="font-mono text-text-disabled">{counts[s]}</span>
+                    <span className="font-mono tabular-nums text-text-disabled">{counts[s]}</span>
                   </>
                 ),
               }))}
             />
-            <span className="ml-auto text-xs text-text-muted" aria-live="polite">
+            <span className="ml-auto font-mono text-xs tabular-nums text-text-muted" aria-live="polite">
               {filteredCases.length} of {cases.length} cases
             </span>
           </FilterBar>
@@ -203,10 +224,10 @@ export function CasesPage() {
                       <TableCell>
                         <CaseStatusBadge status={c.status} />
                       </TableCell>
-                      <TableCell className="text-right font-mono text-xs">{c.evidenceCount.toLocaleString()}</TableCell>
-                      <TableCell className="text-right font-mono text-xs">{c.eventsCount.toLocaleString()}</TableCell>
+                      <TableCell className="text-right font-mono text-xs tabular-nums">{c.evidenceCount.toLocaleString()}</TableCell>
+                      <TableCell className="text-right font-mono text-xs tabular-nums">{c.eventsCount.toLocaleString()}</TableCell>
                       <TableCell className="truncate text-xs text-text-secondary">{c.leadInvestigator}</TableCell>
-                      <TableCell className="whitespace-nowrap font-mono text-2xs text-text-muted">
+                      <TableCell className="whitespace-nowrap font-mono text-2xs tabular-nums text-text-muted">
                         {formatDateTime(c.lastActivity)}
                       </TableCell>
                       <TableCell className="text-right">
@@ -238,6 +259,7 @@ export function CasesPage() {
             </Table>
           )}
         </Card>
+        </div>
       )}
 
       <Dialog

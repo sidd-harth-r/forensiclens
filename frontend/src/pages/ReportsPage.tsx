@@ -9,9 +9,8 @@ import {
   ShieldCheck,
   Clock,
   User,
-  Copy,
-  Check,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useCase } from "@/context/CaseContext";
 import { PageHeader, CaseScope } from "@/components/layout/PageHeader";
 import { Panel, Card } from "@/components/ui/Card";
@@ -19,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Input, Select, Field } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { Dialog } from "@/components/ui/Dialog";
+import { HashValue } from "@/components/ui/DataDisplay";
 import { CardSkeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/common/ErrorState";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -51,7 +51,6 @@ export function ReportsPage() {
   const [selectedReport, setSelectedReport] = useState<ReportRecord | null>(null);
   const [previewContent, setPreviewContent] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [copiedHash, setCopiedHash] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
@@ -99,7 +98,7 @@ export function ReportsPage() {
       // Auto-preview newly generated report
       handlePreview(record);
     } catch (err) {
-      alert(describeError(err, "Failed to generate report"));
+      toast.error(describeError(err, "Failed to generate report"));
     } finally {
       setGenerating(false);
     }
@@ -118,12 +117,6 @@ export function ReportsPage() {
     } finally {
       setPreviewLoading(false);
     }
-  };
-
-  const handleCopyHash = (hash: string) => {
-    navigator.clipboard.writeText(hash);
-    setCopiedHash(hash);
-    setTimeout(() => setCopiedHash(null), 2000);
   };
 
   const handlePrint = () => {
@@ -214,42 +207,28 @@ export function ReportsPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-text-muted">
-                        <span className="inline-flex items-center gap-1 font-mono">
-                          <Clock className="h-3 w-3" />
+                        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                          <Clock className="h-3 w-3" aria-hidden="true" />
                           {rpt.createdAt}
                         </span>
                         {rpt.investigationId && (
                           <span className="inline-flex items-center gap-1 font-mono">
-                            <User className="h-3 w-3" />
+                            <User className="h-3 w-3" aria-hidden="true" />
                             {rpt.investigationId}
                           </span>
                         )}
-                        <span className="font-mono">Path: {rpt.reportPath}</span>
+                        <span className="font-mono break-all">Path: {rpt.reportPath}</span>
                       </div>
 
                       {/* Cryptographic Hashes */}
-                      <div className="mt-2 space-y-1 rounded bg-surface-subtle p-2 font-mono text-2xs text-text-secondary border border-border-subtle">
-                        <div className="flex items-center justify-between gap-2">
-                          <span>
-                            <span className="text-text-muted">CONTENT SHA-256: </span>
-                            <span className="font-semibold text-text-primary">{rpt.contentHash}</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyHash(rpt.contentHash)}
-                            className="text-text-muted hover:text-text-primary"
-                            title="Copy SHA-256"
-                          >
-                            {copiedHash === rpt.contentHash ? (
-                              <Check className="h-3 w-3 text-status-success" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                          </button>
+                      <div className="mt-2 space-y-1.5 rounded border border-border-subtle bg-surface-subtle p-2.5 font-mono text-2xs text-text-secondary">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-text-muted">CONTENT SHA-256:</span>
+                          <HashValue value={rpt.contentHash} label="content SHA-256" truncate={false} className="text-text-primary" />
                         </div>
-                        <div>
-                          <span className="text-text-muted">AUDIT HEAD: </span>
-                          <span>{rpt.auditHeadHash}</span>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-text-muted">AUDIT HEAD:</span>
+                          <HashValue value={rpt.auditHeadHash} label="audit head SHA-256" truncate={false} />
                         </div>
                       </div>
                     </div>

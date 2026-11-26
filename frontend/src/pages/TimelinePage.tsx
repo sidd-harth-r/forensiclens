@@ -337,7 +337,7 @@ export function TimelinePage() {
                       const Icon = M.icon;
                       return (
                         <li key={ev.eventId} className="relative grid grid-cols-[64px_28px_1fr] gap-x-2 sm:grid-cols-[84px_32px_1fr]">
-                          <span className="break-words pt-3 text-right font-mono text-xs leading-tight text-text-secondary">
+                          <span className="break-words pt-3 text-right font-mono text-xs leading-tight tabular-nums text-text-secondary">
                             {isIsoTimestamp(ev.timestamp) ? (
                               <time dateTime={ev.timestamp} title={ev.timestampOriginal ? `Source: ${ev.timestampOriginal}` : undefined}>
                                 {time}

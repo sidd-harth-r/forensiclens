@@ -499,7 +499,7 @@ export function ClaimVerificationPage() {
                               </TableCell>
                             )}
                             {!showDocked && (
-                              <TableCell className="align-top font-mono text-xs">
+                              <TableCell className="align-top font-mono text-xs tabular-nums">
                                 {claim.confidence == null ? (
                                   <span className="text-text-disabled" title="Not provided by extractor">
                                     —

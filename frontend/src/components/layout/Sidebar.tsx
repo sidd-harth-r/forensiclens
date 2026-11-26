@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { X } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCase } from "@/context/CaseContext";
 import { Button } from "@/components/ui/Button";
@@ -9,13 +9,23 @@ import { BrandMark } from "./BrandMark";
 interface SidebarProps {
   isOpen?: boolean;
   onClose?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 function formatCount(n: number): string {
   return n > 999 ? `${(n / 1000).toFixed(n > 9999 ? 0 : 1)}k` : String(n);
 }
 
-function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
+function NavEntry({
+  item,
+  collapsed,
+  onNavigate,
+}: {
+  item: NavItem;
+  collapsed?: boolean;
+  onNavigate?: () => void;
+}) {
   const { currentCase } = useCase();
   const Icon = item.icon;
   const count = item.count?.(currentCase);
@@ -24,17 +34,22 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate?: () => void
     return (
       <li>
         <span
-          className="flex h-8 cursor-not-allowed items-center justify-between gap-2 rounded px-2.5 text-sm text-text-disabled"
+          className={cn(
+            "flex h-8 cursor-not-allowed items-center rounded text-sm text-text-disabled",
+            collapsed ? "justify-center px-0" : "justify-between gap-2 px-2.5"
+          )}
           aria-disabled="true"
-          title={item.description}
+          title={item.description ? `${item.label} — ${item.description}` : item.label}
         >
           <span className="flex min-w-0 items-center gap-2.5">
             <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{item.label}</span>
+            {!collapsed && <span className="truncate">{item.label}</span>}
           </span>
-          <span className="rounded-sm border border-border px-1 text-[10px] font-medium uppercase tracking-wide">
-            Planned
-          </span>
+          {!collapsed && (
+            <span className="rounded-sm border border-border px-1 text-[10px] font-medium uppercase tracking-wide">
+              Planned
+            </span>
+          )}
         </span>
       </li>
     );
@@ -45,11 +60,13 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate?: () => void
       <NavLink
         to={item.to}
         onClick={onNavigate}
-        title={item.description}
+        title={collapsed ? item.label : item.description}
+        aria-label={collapsed ? item.label : undefined}
         className={({ isActive }) =>
           cn(
-            "group relative flex h-8 items-center justify-between gap-2 rounded px-2.5 text-sm transition-colors duration-100",
+            "group relative flex h-8 items-center rounded text-sm transition-colors duration-150",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
+            collapsed ? "justify-center px-0" : "justify-between gap-2 px-2.5",
             isActive
               ? "bg-surface-muted font-medium text-text-primary"
               : "text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
@@ -59,25 +76,29 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate?: () => void
         {({ isActive }) => (
           <>
             {isActive && (
-              <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-accent" aria-hidden="true" />
+              <span
+                className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-accent transition-opacity duration-150"
+                aria-hidden="true"
+              />
             )}
-            <span className="flex min-w-0 items-center gap-2.5">
+            <span className={cn("flex min-w-0 items-center", collapsed ? "justify-center" : "gap-2.5")}>
               <Icon
                 className={cn(
-                  "h-4 w-4 shrink-0",
+                  "h-4 w-4 shrink-0 transition-colors duration-150",
                   isActive ? "text-accent" : "text-text-muted group-hover:text-text-secondary"
                 )}
                 aria-hidden="true"
               />
-              <span className="truncate">{item.label}</span>
+              {!collapsed && <span className="truncate">{item.label}</span>}
             </span>
-            {item.availability === "preview" ? (
-              <span className="rounded-sm border border-status-warning/30 px-1 text-[10px] font-medium uppercase tracking-wide text-status-warning">
-                Preview
-              </span>
-            ) : typeof count === "number" ? (
-              <span className="font-mono text-2xs text-text-muted">{formatCount(count)}</span>
-            ) : null}
+            {!collapsed &&
+              (item.availability === "preview" ? (
+                <span className="rounded-sm border border-status-warning/30 bg-status-warning-bg/50 px-1 text-[10px] font-medium uppercase tracking-wide text-status-warning">
+                  Preview
+                </span>
+              ) : typeof count === "number" ? (
+                <span className="font-mono text-2xs tabular-nums text-text-muted">{formatCount(count)}</span>
+              ) : null)}
           </>
         )}
       </NavLink>
@@ -85,34 +106,45 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate?: () => void
   );
 }
 
-export function Sidebar({ isOpen, onClose }: SidebarProps) {
+export function Sidebar({ isOpen, onClose, collapsed = false, onToggleCollapse }: SidebarProps) {
   return (
     <>
       {isOpen && (
-        <div className="fixed inset-0 z-[39] bg-black/50 md:hidden" onClick={onClose} aria-hidden="true" />
+        <div
+          className="fixed inset-0 z-[39] animate-fade-in bg-black/60 backdrop-blur-[1px] md:hidden"
+          onClick={onClose}
+          aria-hidden="true"
+        />
       )}
 
       <aside
         id="app-sidebar"
         className={cn(
-          "z-sidebar flex w-sidebar shrink-0 select-none flex-col border-r border-border bg-surface",
-          "fixed inset-y-0 left-0 transition-transform duration-200 md:static md:translate-x-0",
+          "z-sidebar flex shrink-0 select-none flex-col border-r border-border bg-surface transition-[width,transform] duration-150",
+          "fixed inset-y-0 left-0 md:static md:translate-x-0",
+          collapsed ? "w-sidebar md:w-sidebar-collapsed" : "w-sidebar",
           isOpen ? "translate-x-0" : "-translate-x-full"
         )}
         aria-label="Primary"
       >
         {/* Brand */}
-        <div className="flex h-topbar shrink-0 items-center justify-between border-b border-border px-3.5">
+        <div
+          className={cn(
+            "flex h-topbar shrink-0 items-center border-b border-border",
+            collapsed ? "justify-between px-3.5 md:justify-center md:px-0" : "justify-between px-3.5"
+          )}
+        >
           <NavLink
             to="/dashboard"
             onClick={onClose}
+            title="ForensicLens — Investigation workspace"
             className="flex items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <BrandMark />
-            <span className="leading-tight">
+            <span className={cn("leading-tight", collapsed && "md:hidden")}>
               <span className="block text-sm font-semibold tracking-tight text-text-primary">ForensicLens</span>
-              <span className="block text-[10px] uppercase tracking-[0.08em] text-text-muted">
-                Investigation workspace
+              <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted">
+                Intelligence Lab
               </span>
             </span>
           </NavLink>
@@ -123,14 +155,24 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
 
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label="Main navigation">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.id} className="mb-4 last:mb-0">
-              <h2 className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-text-disabled">
+          {NAV_GROUPS.map((group, idx) => (
+            <div key={group.id} className={cn("mb-4 last:mb-0", idx > 0 && collapsed && "md:border-t md:border-border-subtle md:pt-3")}>
+              <h2
+                className={cn(
+                  "mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-text-disabled",
+                  collapsed && "md:sr-only"
+                )}
+              >
                 {group.label}
               </h2>
-              <ul className="space-y-px">
+              <ul className="space-y-0.5">
                 {group.items.map((item) => (
-                  <NavEntry key={item.label} item={item} onNavigate={onClose} />
+                  <NavEntry
+                    key={item.label}
+                    item={item}
+                    collapsed={collapsed}
+                    onNavigate={onClose}
+                  />
                 ))}
               </ul>
             </div>
@@ -139,8 +181,33 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
 
         {/* Footer */}
         <div className="shrink-0 border-t border-border px-2 py-2">
-          <ul>
-            <NavEntry item={SETTINGS_NAV} onNavigate={onClose} />
+          <ul className="space-y-0.5">
+            <NavEntry item={SETTINGS_NAV} collapsed={collapsed} onNavigate={onClose} />
+            {onToggleCollapse && (
+              <li className="hidden md:block">
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  aria-expanded={!collapsed}
+                  aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  className={cn(
+                    "flex h-8 w-full items-center rounded text-xs text-text-muted transition-colors duration-150",
+                    "hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
+                    collapsed ? "justify-center px-0" : "gap-2.5 px-2.5"
+                  )}
+                >
+                  {collapsed ? (
+                    <PanelLeftOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <>
+                      <PanelLeftClose className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Collapse sidebar</span>
+                    </>
+                  )}
+                </button>
+              </li>
+            )}
           </ul>
         </div>
       </aside>

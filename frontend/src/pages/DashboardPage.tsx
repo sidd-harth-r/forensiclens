@@ -188,6 +188,9 @@ export function DashboardPage() {
         }
         actions={
           <>
+            <LinkButton to="/workflow" variant="outline" size="sm">
+              Workflow
+            </LinkButton>
             <LinkButton to="/evidence" variant="secondary" size="sm">
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               Ingest evidence
@@ -375,13 +378,13 @@ export function DashboardPage() {
                         <TableCell>
                           <HashValue value={ev.objectHash} label="SHA-256" leading={8} trailing={6} />
                         </TableCell>
-                        <TableCell className="whitespace-nowrap text-right font-mono text-xs text-text-secondary">
+                        <TableCell className="whitespace-nowrap text-right font-mono text-xs tabular-nums text-text-secondary">
                           {formatBytes(ev.objectSizeBytes)}
                         </TableCell>
                         <TableCell>
                           <ParserStatusBadge status={ev.parserStatus} />
                         </TableCell>
-                        <TableCell className="whitespace-nowrap font-mono text-2xs text-text-muted">
+                        <TableCell className="whitespace-nowrap font-mono text-2xs tabular-nums text-text-muted">
                           {formatDateTime(ev.createdAt)}
                         </TableCell>
                       </TableRow>
@@ -460,8 +463,11 @@ export function DashboardPage() {
                         <span className="block text-sm text-text-primary">{w.label}</span>
                         <span className="block truncate text-2xs text-text-muted">{w.detail}</span>
                       </span>
-                      {w.count && <span className="shrink-0 font-mono text-2xs text-text-muted">{w.count}</span>}
-                      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-text-disabled group-hover:text-text-secondary" aria-hidden="true" />
+                      {w.count && <span className="shrink-0 font-mono text-2xs tabular-nums text-text-muted">{w.count}</span>}
+                      <ArrowRight
+                        className="h-3.5 w-3.5 shrink-0 text-text-disabled transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-text-secondary"
+                        aria-hidden="true"
+                      />
                     </Link>
                   </li>
                 ))}

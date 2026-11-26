@@ -32,7 +32,7 @@ function FindingClaimRow({ claim }: { claim: Claim }) {
           </Badge>
           <span className="font-mono text-xs font-medium text-text-primary">{claim.claimId}</span>
           {confidencePct && (
-            <span className="font-mono text-2xs text-text-muted">confidence {confidencePct}</span>
+            <span className="font-mono text-2xs tabular-nums text-text-muted">confidence {confidencePct}</span>
           )}
         </div>
         {claim.action && (

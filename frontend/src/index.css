@@ -5,7 +5,7 @@
 /*
  * ForensicLens design tokens.
  * Values are RGB channels so Tailwind opacity modifiers work (rgb(var(--x) / a)).
- * Dark graphite is the primary workspace; light mode is retained for print/daylight use.
+ * Obsidian & Graphite is the primary investigation workspace; light mode is retained for print/daylight use.
  */
 @layer base {
   :root {
@@ -31,28 +31,28 @@
     --border-subtle: 230 234 239;
     --border-strong: 170 180 192;
 
-    /* Accent — single restrained teal */
-    --accent: 15 118 110;
-    --accent-solid: 15 118 110;
-    --accent-hover: 13 101 94;
-    --accent-active: 11 86 80;
-    --accent-subtle: 230 244 242;
-    --accent-text: 11 93 87;
+    /* Accent — restrained laboratory cyan */
+    --accent: 8 145 178;
+    --accent-solid: 14 116 144;
+    --accent-hover: 21 94 117;
+    --accent-active: 22 78 99;
+    --accent-subtle: 236 254 255;
+    --accent-text: 14 116 144;
     --accent-on: 255 255 255;
 
-    /* Status */
+    /* Status — Semantic forensic meanings */
     --status-success: 21 128 61;
     --status-success-bg: 236 248 240;
-    --status-warning: 161 98 7;
-    --status-warning-bg: 253 247 230;
-    --status-danger: 180 35 24;
-    --status-danger-bg: 253 238 236;
-    --status-neutral: 71 84 103;
-    --status-neutral-bg: 240 242 245;
-    --status-human: 105 65 198;
-    --status-human-bg: 243 240 253;
-    --status-info: 29 111 184;
-    --status-info-bg: 234 243 251;
+    --status-warning: 180 83 9;
+    --status-warning-bg: 254 243 199;
+    --status-danger: 185 28 28;
+    --status-danger-bg: 254 242 242;
+    --status-neutral: 71 85 105;
+    --status-neutral-bg: 241 245 249;
+    --status-human: 109 40 217;
+    --status-human-bg: 245 243 255;
+    --status-info: 2 132 199;
+    --status-info-bg: 240 249 255;
 
     /* Verbatim evidence blocks */
     --code-bg: 241 243 246;
@@ -62,51 +62,51 @@
   .dark {
     color-scheme: dark;
 
-    /* Surfaces — graphite, not pure black */
-    --background: 11 13 16;
-    --surface: 17 20 24;
-    --surface-subtle: 22 26 31;
-    --surface-muted: 30 35 42;
-    --surface-raised: 24 28 34;
-    --surface-inverse: 230 234 240;
+    /* Surfaces — Obsidian & Graphite Lab */
+    --background: 11 13 16; /* #0B0D10 */
+    --surface: 17 20 24; /* #111418 */
+    --surface-subtle: 24 28 34; /* #181C22 */
+    --surface-muted: 30 35 42; /* #1E232A */
+    --surface-raised: 30 35 42; /* #1E232A */
+    --surface-inverse: 236 240 245;
 
     /* Text (muted >= 4.5:1 on surface) */
-    --text-primary: 230 234 240;
-    --text-secondary: 180 188 200;
-    --text-muted: 139 149 163;
-    --text-disabled: 96 105 118;
+    --text-primary: 236 240 245;
+    --text-secondary: 184 194 207;
+    --text-muted: 138 150 166;
+    --text-disabled: 92 103 118;
     --text-inverse: 11 13 16;
 
     /* Borders */
-    --border: 40 46 54;
-    --border-subtle: 30 35 41;
-    --border-strong: 60 68 79;
+    --border: 44 52 64; /* #2C3440 */
+    --border-subtle: 32 38 46; /* #20262E */
+    --border-strong: 70 82 98; /* #465262 */
 
-    /* Accent */
-    --accent: 52 196 178;
-    --accent-solid: 15 118 110;
-    --accent-hover: 17 133 124;
-    --accent-active: 13 101 94;
-    --accent-subtle: 14 40 39;
-    --accent-text: 110 222 207;
-    --accent-on: 255 255 255;
+    /* Accent — Signal Cyan */
+    --accent: 34 211 238; /* #22D3EE */
+    --accent-solid: 6 182 212; /* #06B6D4 */
+    --accent-hover: 34 211 238; /* #22D3EE */
+    --accent-active: 8 145 178; /* #0891B2 */
+    --accent-subtle: 12 41 48;
+    --accent-text: 103 232 249;
+    --accent-on: 11 13 16;
 
-    /* Status */
-    --status-success: 74 190 135;
-    --status-success-bg: 15 36 27;
-    --status-warning: 222 168 70;
-    --status-warning-bg: 42 33 17;
-    --status-danger: 236 112 104;
-    --status-danger-bg: 45 21 23;
-    --status-neutral: 160 170 184;
+    /* Status — Semantic forensic meanings */
+    --status-success: 52 211 153; /* #34D399 Success Emerald */
+    --status-success-bg: 13 40 31;
+    --status-warning: 245 158 11; /* #F59E0B Evidence Amber */
+    --status-warning-bg: 43 29 12;
+    --status-danger: 248 113 113; /* #F87171 Danger Crimson */
+    --status-danger-bg: 48 20 22;
+    --status-neutral: 148 163 184;
     --status-neutral-bg: 30 35 42;
-    --status-human: 172 156 236;
-    --status-human-bg: 34 29 54;
-    --status-info: 98 172 232;
-    --status-info-bg: 16 35 58;
+    --status-human: 167 139 250;
+    --status-human-bg: 34 27 56;
+    --status-info: 56 189 248;
+    --status-info-bg: 14 36 56;
 
     --code-bg: 13 16 20;
-    --code-text: 214 222 232;
+    --code-text: 214 224 235;
   }
 }
 
@@ -124,6 +124,16 @@
   body {
     @apply bg-background text-text-primary text-sm antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   ::selection {

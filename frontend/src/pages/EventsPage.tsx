@@ -286,7 +286,7 @@ export function EventsPage() {
                       onActivate={() => setSelectedEventId(ev.eventId)}
                       aria-label={`Inspect ${ev.eventType} event ${ev.eventId}`}
                     >
-                      <TableCell className="whitespace-nowrap font-mono text-2xs text-text-secondary">
+                      <TableCell className="whitespace-nowrap font-mono text-2xs tabular-nums text-text-secondary">
                         <Timestamp utc={ev.timestampUtc} original={ev.timestampOriginal} />
                       </TableCell>
                       <TableCell className="font-mono text-xs font-medium">{ev.eventType}</TableCell>
@@ -296,7 +296,7 @@ export function EventsPage() {
                       <TableCell className="max-w-[110px] truncate font-mono text-xs">
                         {ev.userValue || <span className="text-text-disabled">—</span>}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap font-mono text-xs">
+                      <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">
                         {ev.srcIp ? (
                           <>
                             {ev.srcIp}

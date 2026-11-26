@@ -256,8 +256,8 @@ export function InvestigationWorkflowPage() {
       />
 
       {error && (
-        <div className="p-4 border rounded-lg bg-red-500/10 border-red-500/30 text-red-400 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+        <div className="flex items-start gap-3 rounded-md border border-status-danger/30 bg-status-danger-bg p-4 text-status-danger">
+          <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" aria-hidden="true" />
           <div className="text-sm">
             <span className="font-semibold">Pipeline Error: </span>
             {error}
@@ -267,17 +267,17 @@ export function InvestigationWorkflowPage() {
 
       {/* Form: Start New Investigation */}
       {!activeWorkflow || !activeWorkflow.stages ? (
-        <Card className="p-6 max-w-3xl border-primary/20">
+        <Card className="max-w-3xl border-border p-6">
           <form onSubmit={handleStartWorkflow} className="space-y-5">
-            <div className="flex items-center gap-3 pb-3 border-b border-border">
-              <div className="p-2 bg-primary/10 rounded-lg text-primary">
-                <Sparkles className="w-6 h-6" />
+            <div className="flex items-center gap-3 border-b border-border-subtle pb-3">
+              <div className="rounded-md border border-accent/30 bg-accent-subtle p-2 text-accent">
+                <Sparkles className="h-5 w-5" aria-hidden="true" />
               </div>
               <div>
-                <h3 className="text-base font-semibold text-foreground">
+                <h3 className="text-base font-semibold text-text-primary">
                   Initialize Single-Action Digital Investigation
                 </h3>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-text-muted">
                   Provide evidence and title. ForensicLens will orchestrate all 10 stages automatically.
                 </p>
               </div>
@@ -342,12 +342,12 @@ export function InvestigationWorkflowPage() {
                   }
                 }}
                 className={cn(
-                  "border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-all select-none",
+                  "cursor-pointer select-none rounded-md border border-dashed p-6 text-center transition-colors",
                   dragOver
-                    ? "border-primary bg-primary/10 ring-2 ring-primary/30 scale-[1.01]"
+                    ? "border-accent bg-accent-subtle ring-2 ring-accent/30"
                     : selectedFile
-                    ? "border-primary/50 bg-primary/5"
-                    : "border-border hover:border-primary/40 hover:bg-muted/30"
+                    ? "border-accent/50 bg-accent-subtle/40"
+                    : "border-border-strong bg-surface-subtle hover:border-accent/50"
                 )}
               >
                 <input
@@ -365,20 +365,20 @@ export function InvestigationWorkflowPage() {
                     }
                   }}
                 />
-                <Upload className={cn("w-8 h-8 mx-auto mb-2 transition-transform", dragOver ? "text-primary scale-110" : "text-muted-foreground")} />
+                <Upload className={cn("mx-auto mb-2 h-7 w-7 transition-transform duration-150", dragOver ? "scale-110 text-accent" : "text-text-muted")} aria-hidden="true" />
                 {selectedFile ? (
                   <div className="space-y-1">
-                    <p className="text-sm font-medium text-foreground">{selectedFile.name}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="font-mono text-sm font-medium text-text-primary">{selectedFile.name}</p>
+                    <p className="font-mono text-xs tabular-nums text-text-muted">
                       {(selectedFile.size / 1024).toFixed(1)} KB — Ready for ingestion (Click or drop another to replace)
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-1">
-                    <p className="text-sm font-medium text-foreground">
+                    <p className="text-sm font-medium text-text-primary">
                       {dragOver ? "Drop evidence log file here" : "Click to browse or drag file here"}
                     </p>
-                    <p className="text-xs text-muted-foreground">OpenSSH syslog auth.log up to 50 MB</p>
+                    <p className="text-xs text-text-muted">OpenSSH syslog auth.log up to 50 MB</p>
                   </div>
                 )}
               </div>
@@ -419,25 +419,25 @@ export function InvestigationWorkflowPage() {
         /* Active Workflow Progress Dashboard */
         <div className="space-y-6">
           {/* Header Summary Card */}
-          <Card className="p-6 border-primary/20 bg-card/60">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-border">
+          <Card className="border-border p-6">
+            <div className="flex flex-col justify-between gap-4 border-b border-border-subtle pb-4 md:flex-row md:items-center">
               <div className="space-y-1">
                 <div className="flex items-center gap-3">
-                  <h2 className="text-lg font-bold text-foreground">{activeWorkflow.caseName}</h2>
+                  <h2 className="text-lg font-bold text-text-primary">{activeWorkflow.caseName}</h2>
                   <WorkflowStatusBadge status={activeWorkflow.status} />
                 </div>
-                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-4 text-xs text-text-muted">
                   <span>
-                    Case ID: <code className="text-primary font-mono">{activeWorkflow.caseId}</code>
+                    Case ID: <code className="font-mono text-accent-text">{activeWorkflow.caseId}</code>
                   </span>
                   <span>•</span>
-                  <span>Evidence: <span className="text-foreground">{activeWorkflow.originalFilename}</span></span>
+                  <span>Evidence: <span className="font-mono text-text-primary">{activeWorkflow.originalFilename}</span></span>
                   <span>•</span>
-                  <span>Examiner: <span className="text-foreground">{activeWorkflow.leadInvestigator}</span></span>
+                  <span>Examiner: <span className="text-text-primary">{activeWorkflow.leadInvestigator}</span></span>
                   {activeWorkflow.totalDurationMs ? (
                     <>
                       <span>•</span>
-                      <span>Total Time: <span className="font-mono text-foreground">{(activeWorkflow.totalDurationMs / 1000).toFixed(2)}s</span></span>
+                      <span>Total Time: <span className="font-mono tabular-nums text-text-primary">{(activeWorkflow.totalDurationMs / 1000).toFixed(2)}s</span></span>
                     </>
                   ) : null}
                 </div>
@@ -445,8 +445,8 @@ export function InvestigationWorkflowPage() {
 
               <div className="flex items-center gap-3">
                 <div className="text-right">
-                  <div className="text-2xl font-bold font-mono text-primary">{progressPercent}%</div>
-                  <div className="text-xs text-muted-foreground">
+                  <div className="font-mono text-2xl font-bold tabular-nums text-accent">{progressPercent}%</div>
+                  <div className="font-mono text-xs tabular-nums text-text-muted">
                     {completedStagesCount} of {totalStagesCount} stages complete
                   </div>
                 </div>
@@ -454,15 +454,15 @@ export function InvestigationWorkflowPage() {
             </div>
 
             {/* Progress Bar */}
-            <div className="w-full bg-muted/60 h-2.5 rounded-full mt-4 overflow-hidden">
+            <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-surface-muted">
               <div
                 className={cn(
-                  "h-full transition-all duration-500 rounded-full",
+                  "h-full rounded-full transition-all duration-300",
                   activeWorkflow.status === "FAILED"
-                    ? "bg-red-500"
+                    ? "bg-status-danger"
                     : activeWorkflow.status === "COMPLETED"
-                    ? "bg-emerald-500"
-                    : "bg-primary animate-pulse"
+                    ? "bg-status-success"
+                    : "bg-accent-solid"
                 )}
                 style={{ width: `${progressPercent}%` }}
               />
@@ -507,56 +507,56 @@ function StageCard({
   return (
     <Card
       className={cn(
-        "p-4 transition-all border",
-        isRunning && "border-primary/50 shadow-md shadow-primary/5 bg-primary/5",
-        isCompleted && "border-emerald-500/20 bg-card/70",
-        isFailed && "border-red-500/30 bg-red-500/5",
-        stage.status === "PENDING" && "opacity-75 border-border/50"
+        "border p-4 transition-colors duration-150",
+        isRunning && "border-accent/50 bg-accent-subtle/20",
+        isCompleted && "border-status-success/25 bg-surface",
+        isFailed && "border-status-danger/35 bg-status-danger-bg/30",
+        stage.status === "PENDING" && "border-border-subtle opacity-80"
       )}
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="flex items-start gap-3">
           <div
             className={cn(
-              "w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5",
-              isCompleted && "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30",
-              isRunning && "bg-primary/20 text-primary border border-primary/30 animate-pulse",
-              isFailed && "bg-red-500/20 text-red-400 border border-red-500/30",
-              stage.status === "PENDING" && "bg-muted text-muted-foreground border border-border"
+              "mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md font-mono text-xs font-bold tabular-nums",
+              isCompleted && "border border-status-success/30 bg-status-success-bg text-status-success",
+              isRunning && "border border-accent/35 bg-accent-subtle text-accent",
+              isFailed && "border border-status-danger/30 bg-status-danger-bg text-status-danger",
+              stage.status === "PENDING" && "border border-border bg-surface-muted text-text-muted"
             )}
           >
-            {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : index}
+            {isCompleted ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : index}
           </div>
 
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <Icon className="w-4 h-4 text-accent" />
-              <span className="text-sm font-semibold text-foreground">{stage.displayName}</span>
+              <Icon className="h-4 w-4 text-accent" aria-hidden="true" />
+              <span className="text-sm font-semibold text-text-primary">{stage.displayName}</span>
               <StageStatusPill status={stage.status} />
             </div>
 
             {/* Stage Metrics & Details */}
-            <div className="text-xs text-muted-foreground">
+            <div className="text-xs text-text-muted">
               <StageMetricsDisplay stage={stage} onCopy={onCopy} copiedHash={copiedHash} />
             </div>
 
             {stage.errorMessage && (
-              <p className="text-xs text-red-400 font-mono mt-1">Error: {stage.errorMessage}</p>
+              <p className="mt-1 font-mono text-xs text-status-danger">Error: {stage.errorMessage}</p>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-3 self-end sm:self-center">
           {stage.durationMs ? (
-            <div className="text-xs font-mono text-muted-foreground flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-1 font-mono text-xs tabular-nums text-text-muted">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
               {stage.durationMs < 1000
                 ? `${Math.round(stage.durationMs)} ms`
                 : `${(stage.durationMs / 1000).toFixed(2)} s`}
             </div>
           ) : isRunning ? (
-            <div className="text-xs font-mono text-primary flex items-center gap-1.5 animate-pulse">
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            <div className="flex items-center gap-1.5 font-mono text-xs text-accent-text">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               Processing...
             </div>
           ) : null}
@@ -564,10 +564,10 @@ function StageCard({
           {isCompleted && linkInfo && (
             <Link
               to={linkInfo.to}
-              className="text-xs font-medium text-primary hover:text-primary/80 flex items-center gap-1 px-2.5 py-1 rounded bg-primary/10 hover:bg-primary/20 transition-colors"
+              className="flex items-center gap-1 rounded bg-accent-subtle px-2.5 py-1 text-xs font-medium text-accent-text transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {linkInfo.label}
-              <ArrowRight className="w-3 h-3" />
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
             </Link>
           )}
         </div>
@@ -590,24 +590,26 @@ function StageMetricsDisplay({
   switch (stage.stage) {
     case "CASE_CREATION":
       if (!m.caseId) return <span>Isolated case database & Chroma directory structure</span>;
-      return <span>Initialized case database: <code className="font-mono text-foreground">{m.caseId}</code></span>;
+      return <span>Initialized case database: <code className="font-mono text-text-primary">{m.caseId}</code></span>;
 
     case "EVIDENCE_INGESTION":
       if (!m.sha256) return <span>Cryptographic hashing & vault object creation</span>;
       return (
-        <span className="flex items-center gap-2 flex-wrap">
+        <span className="flex flex-wrap items-center gap-2">
           <span>SHA-256:</span>
-          <code className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] text-foreground">
+          <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-text-primary">
             {m.sha256.slice(0, 16)}...{m.sha256.slice(-8)}
           </code>
           <button
+            type="button"
             onClick={() => onCopy(m.sha256)}
-            className="text-muted-foreground hover:text-foreground"
+            className="text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
             title="Copy SHA-256"
+            aria-label="Copy SHA-256"
           >
-            {copiedHash === m.sha256 ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            {copiedHash === m.sha256 ? <Check className="h-3 w-3 text-status-success" /> : <Copy className="h-3 w-3" />}
           </button>
-          <span>({m.sizeBytes} bytes)</span>
+          <span className="font-mono tabular-nums">({m.sizeBytes} bytes)</span>
         </span>
       );
 
@@ -635,7 +637,7 @@ function StageMetricsDisplay({
       if (!m.totalEvaluated) return <span>Non-LLM boolean rule verification against raw records</span>;
       return (
         <span>
-          Evaluated {m.totalEvaluated} claims: <strong className="text-emerald-400">{m.supportedCount} Supported</strong>,{" "}
+          Evaluated {m.totalEvaluated} claims: <strong className="text-status-success">{m.supportedCount} Supported</strong>,{" "}
           {m.unverifiedCount} Unverified.
         </span>
       );
@@ -647,10 +649,10 @@ function StageMetricsDisplay({
     case "REPORT_READY":
       if (!m.contentHash) return <span>Print-ready investigation report compilation</span>;
       return (
-        <span className="flex items-center gap-2 flex-wrap">
+        <span className="flex flex-wrap items-center gap-2">
           <span>Report: <strong>{m.reportId}</strong></span>
           <span>•</span>
-          <span>SHA-256: <code className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] text-foreground">{m.contentHash.slice(0, 12)}...</code></span>
+          <span>SHA-256: <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-text-primary">{m.contentHash.slice(0, 12)}...</code></span>
         </span>
       );
 

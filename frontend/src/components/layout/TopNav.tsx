@@ -21,7 +21,7 @@ export function TopNav({ onToggleSidebar, sidebarOpen }: TopNavProps) {
   const crumbs = getBreadcrumbs(location.pathname);
 
   return (
-    <header className="sticky top-0 z-sticky flex h-topbar shrink-0 items-center gap-3 border-b border-border bg-surface/95 px-3 backdrop-blur-sm sm:px-4">
+    <header className="sticky top-0 z-sticky flex h-topbar shrink-0 items-center gap-2 border-b border-border bg-surface/95 px-3 backdrop-blur-sm sm:gap-3 sm:px-4">
       {onToggleSidebar && (
         <Button
           variant="ghost"
@@ -47,7 +47,10 @@ export function TopNav({ onToggleSidebar, sidebarOpen }: TopNavProps) {
                 {i > 0 && <ChevronRight className="h-3 w-3 shrink-0 text-text-disabled" aria-hidden="true" />}
                 <li className="min-w-0">
                   {c.to && !last ? (
-                    <Link to={c.to} className="truncate rounded hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                    <Link
+                      to={c.to}
+                      className="truncate rounded transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
                       {c.label}
                     </Link>
                   ) : (
@@ -69,11 +72,11 @@ export function TopNav({ onToggleSidebar, sidebarOpen }: TopNavProps) {
         <button
           type="button"
           onClick={() => navigate("/retrieval")}
-          className="hidden h-8 w-56 items-center gap-2 rounded border border-border bg-surface-subtle px-2.5 text-xs text-text-muted transition-colors hover:border-border-strong hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:flex"
+          className="hidden h-8 w-52 items-center gap-2 rounded border border-border bg-surface-subtle px-2.5 text-xs text-text-muted transition-colors duration-150 hover:border-border-strong hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:flex"
           aria-label="Search case evidence in Retrieval Explorer"
         >
-          <Search className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Search evidence…</span>
+          <Search className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+          <span className="truncate">Search evidence…</span>
         </button>
         <Button
           variant="ghost"
@@ -81,11 +84,12 @@ export function TopNav({ onToggleSidebar, sidebarOpen }: TopNavProps) {
           onClick={() => navigate("/retrieval")}
           className="lg:hidden"
           aria-label="Search case evidence"
+          title="Search case evidence"
         >
           <Search className="h-4 w-4" aria-hidden="true" />
         </Button>
 
-        <span className="mx-1 hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
+        <span className="mx-0.5 hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
 
         <div className="hidden items-center gap-1.5 sm:flex">
           <DataModeBadge />
