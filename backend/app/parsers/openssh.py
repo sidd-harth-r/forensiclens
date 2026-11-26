@@ -24,6 +24,7 @@ Provenance:
 
 from __future__ import annotations
 
+from datetime import datetime
 import re
 from pathlib import Path
 from typing import BinaryIO, Optional
@@ -36,7 +37,7 @@ from app.parsers.base import (
     RawRecord,
     classify_ip_scope,
     iter_lines_with_offsets,
-    normalize_timestamp,
+    normalize_timestamp_detailed,
 )
 
 
@@ -171,6 +172,14 @@ _MESSAGE_PATTERNS = [
         "AUTH_FAILURE",
         "WARNING",
     ),
+    (
+        "SUDO_COMMAND",
+        re.compile(
+            r"^\s*(?P<user>[A-Za-z0-9_.-]+)\s*:\s*(?:[^;]*;\s*)*USER=(?P<target_user>\S+)\s*;\s*COMMAND=(?P<command>.+)$"
+        ),
+        "PROCESS_EXECUTION",
+        "WARNING",
+    ),
 ]
 
 
@@ -209,17 +218,11 @@ class OpenSSHParser(BaseParser):
         evidence_id: str,
         *,
         encoding: str = "utf-8",
+        reference_time: Optional[datetime] = None,
+        assumed_tz: Optional[str] = None,
     ) -> ParseResult:
         """
         Parse raw OpenSSH evidence into RawRecords and ParsedEvents.
-
-        Args:
-            source: Raw file path, bytes, string, or open stream.
-            evidence_id: Provenance identifier linking records to the source evidence file.
-            encoding: Text encoding to use when decoding bytes (default: utf-8).
-
-        Returns:
-            ParseResult containing all parsed records and summary statistics.
         """
         records: list[ParsedRecord] = []
         parsed_count = 0
@@ -236,6 +239,8 @@ class OpenSSHParser(BaseParser):
                 byte_start=byte_start,
                 byte_end=byte_end,
                 evidence_id=evidence_id,
+                reference_time=reference_time,
+                assumed_tz=assumed_tz,
             )
             records.append(record)
 
@@ -266,6 +271,9 @@ class OpenSSHParser(BaseParser):
         byte_start: int,
         byte_end: int,
         evidence_id: str,
+        *,
+        reference_time: Optional[datetime] = None,
+        assumed_tz: Optional[str] = None,
     ) -> ParsedRecord:
         """Parse a single log line into a ParsedRecord."""
         # 1. Handle empty lines
@@ -305,8 +313,10 @@ class OpenSSHParser(BaseParser):
             pid = None
             message_body = line_text
 
-        # 3. Handle Timestamps (preserving original, normalizing UTC only when explicit)
-        ts_original, ts_utc, ts_conf = normalize_timestamp(raw_ts)
+        # 3. Handle Timestamps (preserving original, normalizing UTC only when explicit/metadata-configured)
+        ts_original, ts_utc, ts_conf, tz_assumed = normalize_timestamp_detailed(
+            raw_ts, reference_time=reference_time, assumed_tz=assumed_tz
+        )
 
         # 4. Match OpenSSH Message Patterns
         event_data = self._match_message(message_body)
@@ -330,7 +340,7 @@ class OpenSSHParser(BaseParser):
             event = ParsedEvent(
                 timestamp_original=ts_original,
                 timestamp_utc=ts_utc,
-                tz_assumed=None,
+                tz_assumed=tz_assumed,
                 timestamp_confidence=ts_conf,
                 source="OpenSSH",
                 host=host,
@@ -342,8 +352,8 @@ class OpenSSHParser(BaseParser):
                 src_port=src_port,
                 process=process,
                 pid=pid,
-                command_value=None,
-                resource=None,
+                command_value=event_data.get("command").strip() if event_data.get("command") else None,
+                resource=event_data.get("target_user"),
                 message=message_body,
                 parse_status="PARSED",
                 line_number=line_number,
@@ -373,7 +383,7 @@ class OpenSSHParser(BaseParser):
             event = ParsedEvent(
                 timestamp_original=ts_original,
                 timestamp_utc=ts_utc,
-                tz_assumed=None,
+                tz_assumed=tz_assumed,
                 timestamp_confidence=ts_conf,
                 source=process or "OpenSSH",
                 host=host,

@@ -8,9 +8,12 @@ via ParserPersistenceService while maintaining strict case isolation and idempot
 
 from __future__ import annotations
 
+import inspect
 import logging
+import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -89,6 +92,44 @@ def _already_processed(case_id: str, evidence_id: str) -> AlreadyPersistedError:
     )
 
 
+def _detect_format_from_sample(sample: str) -> Optional[str]:
+    """Deterministically detect parser format from leading artifact content."""
+    stripped = sample.lstrip()
+    if not stripped:
+        return None
+    lines = [ln.strip() for ln in stripped.splitlines() if ln.strip()]
+    if not lines:
+        return None
+    first = lines[0]
+
+    # JSON / JSONL
+    if first.startswith("{"):
+        return "JSON"
+
+    # Apache/Nginx CLF or Combined Log
+    if re.match(r'^\S+\s+\S+\s+\S+\s+\[[^\]]+\]\s+"[A-Z]+\s+', first):
+        return "APACHE"
+
+    # OpenSSH / Linux auth log markers
+    if any(marker in sample for marker in ("sshd", "Failed password", "Accepted password", "pam_unix", "sudo:")):
+        return "OPENSSH"
+
+    # CSV with comma-separated header containing timestamp/event/message/ip columns
+    if "," in first and len(first.split(",")) >= 3:
+        header_cols = {c.strip().lower() for c in first.split(",")}
+        if header_cols & {"timestamp", "time", "ts", "datetime", "event_type", "src_ip", "message", "user"}:
+            return "CSV"
+
+    # General BSD or ISO syslog header
+    if re.match(
+        r"^(?:[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})\s+\S+",
+        first,
+    ):
+        return "SYSLOG"
+
+    return None
+
+
 def process_evidence(
     case_dir: str | Path,
     case_id: str,
@@ -97,6 +138,8 @@ def process_evidence(
     conn: Optional[sqlite3.Connection] = None,
     parser_name_or_format: Optional[str] = None,
     registry: Optional[ParserRegistry] = None,
+    reference_time: Optional[datetime] = None,
+    assumed_tz: Optional[str] = None,
 ) -> ProcessResult:
     """
     Process an ingested, immutable evidence artifact through the parser pipeline.
@@ -177,11 +220,27 @@ def process_evidence(
         reg = registry or default_registry
         format_candidate = (parser_name_or_format or ev_row["format"] or "").strip()
 
-        # Heuristic format fallback for generic or text logs
+        # Heuristic format fallback for generic, text, or extensionless logs
         if format_candidate.upper() in ("TXT", "UNKNOWN", "GENERIC", ""):
             orig_name = ev_row["original_name"].lower()
-            if "auth" in orig_name or "ssh" in orig_name:
+            sniffed: Optional[str] = None
+            try:
+                artifact_path = get_evidence_path(case_dir, evidence_id)
+                if artifact_path.exists():
+                    with open(artifact_path, "r", encoding="utf-8", errors="ignore") as f:
+                        sample = f.read(2048)
+                    sniffed = _detect_format_from_sample(sample)
+            except Exception as ex:
+                logger.debug("Content sniffing failed for %s: %s", evidence_id, ex)
+
+            if sniffed:
+                format_candidate = sniffed
+            elif "auth" in orig_name or "ssh" in orig_name:
                 format_candidate = "OPENSSH"
+            elif orig_name.endswith(".json") or orig_name.endswith(".jsonl") or orig_name.endswith(".ndjson"):
+                format_candidate = "JSON"
+            elif orig_name.endswith(".csv"):
+                format_candidate = "CSV"
 
         try:
             parser = reg.get(format_candidate)
@@ -230,9 +289,15 @@ def process_evidence(
                 f"Immutable evidence artifact not found on disk: {storage_path}"
             )
 
-        # 7. Execute parser
+        # 7. Execute parser (forwarding optional timestamp metadata to parsers that accept it)
         try:
-            parse_result = parser.parse(storage_path, evidence_id=evidence_id)
+            parse_sig = inspect.signature(parser.parse)
+            parse_kwargs: dict = {"evidence_id": evidence_id}
+            if "reference_time" in parse_sig.parameters and reference_time is not None:
+                parse_kwargs["reference_time"] = reference_time
+            if "assumed_tz" in parse_sig.parameters and assumed_tz is not None:
+                parse_kwargs["assumed_tz"] = assumed_tz
+            parse_result = parser.parse(storage_path, **parse_kwargs)
         except Exception as pe:
             if not _set_failure_status_unless_persisted(conn, case_id, evidence_id, "FAILED"):
                 raise _already_processed(case_id, evidence_id) from pe

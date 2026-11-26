@@ -17,9 +17,10 @@ import io
 import ipaddress
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, Iterator, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 # ---------------------------------------------------------------------------
@@ -104,6 +105,13 @@ class ParseResult:
     partial_lines: int
     unparsed_lines: int
 
+    @property
+    def coverage_ratio(self) -> float:
+        """Share of non-empty lines parsed (PARSED + PARTIAL) in [0.0, 1.0]."""
+        if self.total_lines <= 0:
+            return 0.0
+        return round((self.parsed_lines + self.partial_lines) / self.total_lines, 4)
+
 
 # ---------------------------------------------------------------------------
 # Utility Functions
@@ -134,42 +142,121 @@ def classify_ip_scope(ip_str: Optional[str]) -> Optional[str]:
         return "UNKNOWN"
 
 
-def normalize_timestamp(
-    ts_str: Optional[str],
-) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """
-    Safely inspect and normalize a timestamp string.
+_APACHE_CLF_TS_FORMAT = "%d/%b/%Y:%H:%M:%S %z"
 
-    Behavior (per docs/DATABASE.md and architecture guidelines):
-    1. If the timestamp is ISO-8601 with an explicit timezone offset (e.g. '2026-01-15T10:20:30Z'
-       or '2026-01-15T10:20:30+05:30'), it is converted to UTC RFC3339 format with confidence 'EXACT'.
-    2. If the timestamp lacks a year and/or timezone (such as traditional BSD syslog 'Jan 15 10:20:30'),
-       no year or timezone is invented. `timestamp_utc` is set to None, and confidence is set to None.
-    3. If the timestamp is ISO-8601 without a timezone offset, `timestamp_utc` is set to None because
-       UTC conversion cannot be reliably established without assuming a timezone.
+
+def normalize_timestamp_detailed(
+    ts_str: Optional[str],
+    *,
+    reference_time: Optional[datetime] = None,
+    assumed_tz: Optional[str] = None,
+) -> tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
+    """
+    Inspect and normalize a timestamp string according to PRD Section 10.2 rules.
+
+    Rules:
+    1. ISO-8601 with explicit timezone offset -> UTC RFC3339, confidence 'EXACT', tz_assumed=None.
+    2. Apache CLF with explicit offset ('15/Jan/2026:10:20:30 +0000') -> UTC RFC3339, 'EXACT'.
+    3. ISO-8601 without timezone offset:
+       - If `assumed_tz` is supplied -> convert using `assumed_tz`, confidence 'ASSUMED_TZ'.
+       - Otherwise -> `timestamp_utc = None`, `timestamp_confidence = None` (never invent timezone).
+    4. BSD syslog ('Jan 15 10:20:30', no year, no timezone):
+       - If `reference_time` is supplied -> infer year using `reference_time` with Dec->Jan
+         month-rollover handling (if parsed date at ref_year is > 7 days after reference_time,
+         roll back to ref_year - 1), convert using `assumed_tz or 'UTC'`, confidence 'INFERRED_YEAR'.
+       - Otherwise -> `timestamp_utc = None`, `timestamp_confidence = None` (never invent year).
 
     Returns:
-        (timestamp_original, timestamp_utc, timestamp_confidence)
+        (timestamp_original, timestamp_utc, timestamp_confidence, tz_assumed)
     """
     if not ts_str:
-        return None, None, None
+        return None, None, None, None
 
     cleaned = ts_str.strip()
+    if not cleaned:
+        return None, None, None, None
 
-    # Try ISO-8601 parsing with timezone
+    # 1. Apache / CLF timestamp with explicit offset
+    try:
+        dt_clf = datetime.strptime(cleaned, _APACHE_CLF_TS_FORMAT)
+        utc_dt = dt_clf.astimezone(timezone.utc)
+        return cleaned, utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "EXACT", None
+    except ValueError:
+        pass
+
+    # 2. ISO-8601 parsing
     try:
         iso_compat = cleaned.replace("Z", "+00:00")
         dt = datetime.fromisoformat(iso_compat)
         if dt.tzinfo is not None:
             utc_dt = dt.astimezone(timezone.utc)
-            return cleaned, utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "EXACT"
-        # Has date/time but no timezone info -> do not invent timezone
-        return cleaned, None, None
+            return cleaned, utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "EXACT", None
+        if assumed_tz:
+            try:
+                tz = ZoneInfo(assumed_tz)
+            except ZoneInfoNotFoundError:
+                tz = timezone.utc if assumed_tz.upper() == "UTC" else None
+            if tz is not None:
+                local_dt = dt.replace(tzinfo=tz)
+                utc_dt = local_dt.astimezone(timezone.utc)
+                return cleaned, utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "ASSUMED_TZ", assumed_tz
+        return cleaned, None, None, None
     except (ValueError, TypeError):
         pass
 
-    # Traditional syslog format (e.g. 'Jan 15 10:20:30') has no year and no timezone
-    return cleaned, None, None
+    # 3. BSD Syslog ('Jan 15 10:20:30' / 'Nov  2 10:31:02')
+    if reference_time is not None:
+        normalized_ws = " ".join(cleaned.split())
+        ref_utc = (
+            reference_time.astimezone(timezone.utc)
+            if reference_time.tzinfo is not None
+            else reference_time.replace(tzinfo=timezone.utc)
+        )
+        effective_tz_name = assumed_tz or "UTC"
+        try:
+            tz_obj = ZoneInfo(effective_tz_name)
+        except ZoneInfoNotFoundError:
+            tz_obj = timezone.utc
+            effective_tz_name = "UTC"
+
+        # Parse month/day/time without year by testing ref_year and rollover ref_year - 1
+        for year_candidate in (ref_utc.year, ref_utc.year - 1):
+            try:
+                candidate_naive = datetime.strptime(
+                    f"{year_candidate} {normalized_ws}", "%Y %b %d %H:%M:%S"
+                )
+            except ValueError:
+                continue
+            candidate_local = candidate_naive.replace(tzinfo=tz_obj)
+            candidate_utc = candidate_local.astimezone(timezone.utc)
+            # If parsing with ref.year places the log > 7 days in the future vs reference_time,
+            # assume December->January rollover and try ref.year - 1.
+            if year_candidate == ref_utc.year and (candidate_utc - ref_utc) > timedelta(days=7):
+                continue
+            return (
+                cleaned,
+                candidate_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "INFERRED_YEAR",
+                effective_tz_name,
+            )
+
+    return cleaned, None, None, None
+
+
+def normalize_timestamp(
+    ts_str: Optional[str],
+    *,
+    reference_time: Optional[datetime] = None,
+    assumed_tz: Optional[str] = None,
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """
+    Backward-compatible 3-tuple timestamp normalizer returning
+    (timestamp_original, timestamp_utc, timestamp_confidence).
+    """
+    orig, utc, conf, _tz = normalize_timestamp_detailed(
+        ts_str, reference_time=reference_time, assumed_tz=assumed_tz
+    )
+    return orig, utc, conf
 
 
 def iter_lines_with_offsets(

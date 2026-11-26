@@ -13,8 +13,12 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.parsers.apache import ApacheLogParser
 from app.parsers.base import BaseParser
+from app.parsers.csv_parser import CSVLogParser
+from app.parsers.json_parser import JSONLogParser
 from app.parsers.openssh import OpenSSHParser
+from app.parsers.syslog import GenericSyslogParser
 
 
 class UnknownParserError(Exception):
@@ -109,6 +113,10 @@ default_registry = ParserRegistry()
 
 # Register built-in parsers
 default_registry.register(OpenSSHParser())
+default_registry.register(GenericSyslogParser())
+default_registry.register(JSONLogParser())
+default_registry.register(CSVLogParser())
+default_registry.register(ApacheLogParser())
 
 
 def get_parser(name_or_format: str) -> BaseParser:
