@@ -1,212 +1,284 @@
 # ForensicLens
 
-> **Privacy-Preserving Digital Forensics Investigation Using Hybrid Retrieval and Indian Legal Provision Mapping**
+**Privacy-Preserving Digital Forensics Investigation with Hybrid Retrieval and Indian Legal Provision Mapping**
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white)
+![Status](https://img.shields.io/badge/Status-Academic%20Prototype%20(C2%20Verified)-success)
+
+**ForensicLens** is an offline-first digital forensics investigation platform built for local, privacy-conscious log analysis, deterministic claim verification, and Indian statutory provision mapping on commodity hardware.
 
 ---
 
-## 1. Project Overview
+## Overview
 
-**ForensicLens** is an offline-first, privacy-preserving digital forensics investigation platform designed for investigators, cybersecurity analysts, and legal teams. It addresses the critical challenges in modern digital forensics: handling massive, unstructured forensic artifacts, preventing sensitive data leakage during AI-assisted analysis, grounding analytical claims deterministically in tamper-evident evidence, and bridging forensic findings to relevant statutory provisions of Indian law (such as the Bharatiya Nyaya Sanhita, Bharatiya Sakshya Adhiniyam, and Information Technology Act).
+Digital forensic investigations frequently involve fragmented, high-volume system logs where sensitive personal and operational identifiers (usernames, IP addresses, emails, credentials) are intermingled with security-relevant events. Keyword search alone misses semantic context, while sending raw forensic artifacts to external cloud LLMs introduces privacy, custody, and reproducibility risks.
 
----
-
-## 2. Project Objective
-
-The primary objective of ForensicLens is to enable verifiable, privacy-safe digital forensic analysis on commodity local hardware without requiring cloud connectivity. The system aims to:
-
-1. **Ingest and normalize diverse forensic artifacts** (system logs, auth logs, command histories, network captures) into structured evidence records.
-2. **Execute hybrid retrieval** combining lexical keyword search (SQLite FTS5) and dense semantic vector retrieval (ChromaDB) fused via Reciprocal Rank Fusion (RRF) and reranked using a Cross-Encoder.
-3. **Preserve investigation privacy** using a reversible pseudonymization vault with configurable redacting levels (L1 Clean, L2 Masked, L3 Pseudo/Tokenized).
-4. **Generate structured, verifiable claims** using local quantized LLMs (llama.cpp / GGUF) enforced with deterministic evidence citation and verification.
-5. **Map findings to Indian legal frameworks** through an elements-of-offence statutory retrieval corpus.
-6. **Ensure evidentiary integrity** via SHA-256 evidence hashing, timeline/session correlation, anti-forensics detection, and hash-chained audit trails.
+ForensicLens addresses these challenges by combining:
+1. **Case-isolated local storage** with SHA-256 artifact hashing and byte-offset provenance.
+2. **Hybrid retrieval** fusing SQLite FTS5 lexical search and ChromaDB dense vector search via Reciprocal Rank Fusion (RRF) and cross-encoder reranking.
+3. **Privacy-gated local LLM inference** (`llama.cpp` / GGUF) paired with a **deterministic SQLite verification engine** that independently evaluates every extracted claim against persisted records.
+4. **Indian statutory decision support** mapping forensic indicators to curated provisions of the Bharatiya Nyaya Sanhita (BNS), Bharatiya Sakshya Adhiniyam (BSA), and Information Technology Act (IT Act).
 
 ---
 
-## 3. Core Principles
+## Key Implemented Capabilities
 
-- **Offline-First & Air-Gapped by Design**: Zero network egress. No cloud APIs, no external telemetry, and no runtime external model downloads.
-- **Evidence Immutability**: All ingested artifacts are cryptographically hashed (SHA-256) upon arrival and stored in per-case encrypted databases (SQLCipher).
-- **Claim-Level Verifiability**: Every AI-generated assertion must be grounded in raw evidence spans and verified by deterministic verification routines. Unverified or fabricated assertions are flagged.
-- **Strict Privacy Preservation**: Evidence containing PII (Personally Identifiable Information) can be pseudonymized or masked before retrieval or LLM inference.
-- **Explainability & Chain of Custody**: Cryptographic hash chaining on audit logs provides verifiable proof of who accessed or modified case state.
-- **Statutory Grounding**: Correlation of behavioural indicators (MITRE ATT&CK) with statutory provisions of Indian cyber and criminal law.
+### UI-Integrated & End-to-End Capabilities
+1. **Case & Evidence Management (`CasesPage`, `CaseDetailPage`, `EvidencePage`):** Create and switch isolated cases (`CASE-<ID>`); ingest log files into content-addressed storage (`data/cases/<case_id>/evidence/objects/`).
+2. **Evidence Integrity & Provenance (`EvidencePage`):** Compute SHA-256 digests on ingestion, store byte-range/line provenance, and trigger live on-demand cryptographic re-verification (`POST /api/cases/{case_id}/evidence/{evidence_id}/verify`), logging results to the audit ledger.
+3. **Multi-Format Log Parsing (`EvidencePage`, `EventsPage`):** Parse OpenSSH (`OPENSSH`), generic syslog (`SYSLOG`), Apache access (`APACHE`), and generic text (`GENERIC`) logs into normalized `events` with timestamp normalization and IP scope tagging (`PUBLIC`/`PRIVATE`).
+4. **Hybrid Retrieval & Reranking (`RetrievalPage`):** Index case records into SQLite FTS5 and ChromaDB (`BAAI/bge-small-en-v1.5`), and query across `KEYWORD_ONLY`, `SEMANTIC_ONLY`, `HYBRID` (RRF, $k=60$), and `HYBRID_RERANKED` (`BAAI/bge-reranker-base`).
+5. **Local LLM-Assisted Investigation (`InvestigationPage`, `InvestigationWorkflowPage`):** Compile natural-language questions into constrained Query IR, retrieve candidate evidence, mask PII via the Privacy Gateway, and run local `Qwen2.5-1.5B-Instruct Q4_K_M` inference (`LLM_PROVIDER=llama_cpp`) or deterministic/test-double modes.
+6. **Claim Extraction & Deterministic Verification (`ClaimVerificationPage`, `FindingsPage`):** Extract structured claims with strict `raw_record_id`/`event_id` citation grounding; evaluate claims independently via read-only SQLite rules (`PRAGMA query_only = ON`) into `SUPPORTED`, `CONTRADICTED`, `UNVERIFIED`, or `INSUFFICIENT_EVIDENCE`.
+7. **Timeline & Session Reconstruction (`TimelinePage`, `SessionsPage`):** Reconstruct chronological ASC/DESC event timelines and grouped user/IP sessions.
+8. **Intelligence & Correlation Analysis (`IntelligencePage`):** View extracted entities (`canonicalValue`), cross-source correlations, temporal attack presets, clock-skew/log-gap integrity findings, offline IP classification, MITRE ATT&CK behaviour mappings, competing hypotheses with counter-evidence, and entity-event graph retrieval.
+9. **Indian Legal Provision Retrieval & Mapping (`LegalPage`):** Resolve exact statutory citations, search the curated 8-provision SQLite legal knowledge base (`data/legal/legal_kb.db`), evaluate statutory temporal applicability, map provisions to cases, assess offence elements, and link supporting evidence.
+10. **Privacy Pseudonymization & Authorized Re-identification (`PrivacyPage`):** Configure per-case redaction tiers (`L0`–`L3` with explicit `L0` confirmation), preview pseudonymization, and execute credential-verified token re-identification (`X-Examiner-Token`) backed by a case-scoped vault.
+11. **Tamper-Evident Audit Ledger (`AuditPage`):** Record case actions in an append-only hash-chained `audit_records` table and verify chain integrity (`POST /api/cases/{case_id}/audit/verify`).
+12. **Investigation Reporting (`ReportsPage`):** Generate verifiable HTML, Markdown, and JSON investigation reports with content/audit hashes, plus watermarked **DRAFT** BSA Section 63(4) electronic evidence certificate templates.
+
+### Backend-Only / Partial Capabilities
+- **Multilingual Normalization & Retrieval (`/api/cases/{case_id}/retrieval/multilingual`):** Backend Hindi/Hinglish normalization + FTS5 lexical search is implemented; dense cross-lingual embeddings remain **partial** because `BAAI/bge-m3` is not installed in the local HuggingFace cache.
 
 ---
 
-## 4. Planned High-Level Architecture
+## System Architecture
 
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                         Presentation Layer                             │
-│                  React + TypeScript + Vite + Tailwind CSS              │
-└───────────────────────────────────▲────────────────────────────────────┘
-                                    │ HTTP / REST (127.0.0.1 only)
-┌───────────────────────────────────▼────────────────────────────────────┐
-│                        FastAPI Application Core                        │
-│                                                                        │
-│   ├── Case & Ingestion Engine (Artifact Parsers & SHA-256 Hasher)      │
-│   ├── Privacy Gateway (HMAC Pseudonymization Vault & Redaction)        │
-│   ├── Hybrid Retrieval Engine (SQLite FTS5 + ChromaDB + RRF + Rerank)  │
-│   ├── Behaviour & Correlation Engine (Timeline, Sessions & ATT&CK)     │
-│   ├── Local LLM Engine (llama.cpp + GGUF + Grammar-Constrained JSON)   │
-│   ├── Claim Verification Engine (Deterministic Evidence Grounding)     │
-│   ├── Indian Legal Provision Mapping Engine (BNS, BSA, IT Act)         │
-│   └── Audit & Integrity Engine (Hash-Chained Log & Anti-Forensics)     │
-└───────────────────────────────────▲────────────────────────────────────┘
-                                    │
-┌───────────────────────────────────▼────────────────────────────────────┐
-│                         Storage & Model Layer                          │
-│                                                                        │
-│   ├── Case Databases: SQLCipher (SQLite + FTS5) (data/cases/<id>/)     │
-│   ├── Semantic Index: ChromaDB (Local, Telemetry Disabled)             │
-│   ├── Local Models: Embedding, Cross-Encoder & Quantized GGUF LLMs     │
-│   └── Global Statutory Corpus: Read-Only Indian Legal Index            │
-└────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    UI["React + TypeScript SPA<br/>(127.0.0.1:5173)"] -->|REST / JSON| API["FastAPI Backend<br/>(127.0.0.1:8000)"]
+
+    subgraph Core["Backend Subsystems"]
+        ING["Case & Evidence Ingestion<br/>(SHA-256 + Parsers)"]
+        PRIV["Privacy Gateway & Vault<br/>(L0-L3, SHA-256-CTR + HMAC)"]
+        RET["Hybrid Retrieval<br/>(FTS5 + ChromaDB + RRF + Reranker)"]
+        LLM["Local LLM Runner<br/>(llama.cpp / Qwen2.5-1.5B GGUF)"]
+        VER["Deterministic Verifier<br/>(Read-Only SQLite Rules)"]
+        INTEL["Correlation, Timeline,<br/>ATT&CK & Hypotheses"]
+        LEG["Indian Legal Engine<br/>(Exact Citation + Hybrid + Temporal)"]
+        AUD["Audit & Reporting<br/>(Hash Chain + BSA s.63 Draft)"]
+    end
+
+    API --> ING & PRIV & RET & LLM & VER & INTEL & LEG & AUD
+
+    subgraph Storage["Local Storage & Models (Offline)"]
+        DB[("Per-Case SQLite + FTS5<br/>data/cases/<id>/case.db")]
+        VEC[("ChromaDB Vectors<br/>data/cases/<id>/chroma/")]
+        LKB[("Curated Legal KB<br/>data/legal/legal_kb.db")]
+        MOD["Local Weights<br/>Qwen GGUF + BGE Models"]
+    end
+
+    ING & VER & INTEL & AUD --> DB
+    RET --> DB & VEC & MOD
+    PRIV --> DB
+    LLM --> MOD
+    LEG --> LKB & DB
 ```
 
 ---
 
-## 5. Technology Stack
+## Technology Stack
 
-| Layer | Technology | Purpose |
-|---|---|---|
-| **Frontend** | React, TypeScript, Vite, Tailwind CSS, shadcn/ui | Fast, responsive desktop-like investigative SPA |
-| **Backend API** | Python 3.10+, FastAPI, Pydantic v2 | High-performance asynchronous API, data validation |
-| **Structured Storage** | SQLite + FTS5 / SQLCipher | Zero-server, per-case encrypted relational storage & full-text search |
-| **Vector Storage** | ChromaDB (Local embedded, telemetry disabled) | Dense semantic retrieval over evidence chunks |
-| **Hybrid Retrieval** | Reciprocal Rank Fusion (RRF) | Merges lexical and dense semantic candidate lists |
-| **Reranker** | Cross-Encoder (`bge-reranker-base`) | High-precision candidate relevance reranking |
-| **Embeddings** | Sentence Transformers (`bge-small-en-v1.5`) | Local dense embeddings calculation |
-| **Local LLM** | `llama.cpp` / GGUF | Local quantized inference with strict JSON schema grammar constraints |
-| **Containerization** | Docker Compose (internal network, loopback only) | Reproducible local deployment |
+| Layer | Technologies & Verified Versions |
+|---|---|
+| **Frontend** | React `18.3.1`, TypeScript `5.6.3`, Vite `6.0.1`, Tailwind CSS `3.4.16`, React Router `6.28.0`, Lucide Icons `0.468.0`, Sonner `1.7.1` |
+| **Backend** | Python `3.10+`, FastAPI `0.162.0`, Pydantic `2.14.2`, Uvicorn `0.54.0`, `python-multipart` |
+| **Database & Retrieval** | SQLite with FTS5 (per-case `case.db`), ChromaDB `1.5.9` (local embedded, telemetry disabled), Reciprocal Rank Fusion ($k=60$) |
+| **AI / ML** | `sentence-transformers` `6.2.0` (`BAAI/bge-small-en-v1.5`, `BAAI/bge-reranker-base`), `transformers` `5.20.2`, `torch` `2.14.1+cpu`, optional `llama-cpp-python` `0.3.19` (`qwen2.5-1.5b-instruct-q4_k_m.gguf`) |
+| **Security & Privacy** | Case-scoped SHA-256-CTR + HMAC-SHA256 privacy vault, `hmac.compare_digest` examiner token verification, SHA-256 evidence & audit hash chaining |
+| **Infrastructure & Testing** | Docker Compose (`127.0.0.1` binding, internal network), `pytest` `9.2.0`, Node built-in test runner (`node --test`) |
 
 ---
 
-## 6. Current Development Status
+## Investigation Workflow
 
-> [!NOTE]
-> **Status: Phase 1 Ingestion, Evidence Storage & Parser Foundation Active**
-> Key P0 architectural foundations are implemented and verified with automated test suites:
-> - **FastAPI Backend Bootstrap**: Working ASGI backend entry point with health checks and OpenAPI docs.
-> - **P0 Case Database Foundation**: SQLite + FTS5 schema (20 case tables, 2 legal-KB tables, 1 FTS5 virtual table), strict foreign key cascades, WAL mode, per-case database isolation, and migration checksum verification (`backend/migrations/001_initial.sql`).
-> - **P0 Evidence Ingestion Foundation**: Content-addressed immutable artifact storage under `cases/<case_id>/evidence/objects/`, SHA-256 integrity verification, database metadata tracking, and path traversal prevention (`backend/app/evidence/`).
-> - **P0 Parser Foundation**: Pluggable forensic log parser architecture (`BaseParser`, `ParserRegistry`) with operational Linux/OpenSSH authentication log parser (`OpenSSHParser`), exact byte-offset tracking, ReDoS-safe patterns, IP scope categorization, and provenance preservation (`backend/app/parsers/`).
-> - **Automated Test Suite**: 88 unit and integration tests passing (`pytest`), validating database isolation, ingestion immutability, and parser correctness.
+```mermaid
+flowchart TD
+    A["1. Create Case<br/>(Isolated case.db)"] --> B["2. Upload Evidence<br/>(Content-Addressed Storage)"]
+    B --> C["3. Hash & Verify Integrity<br/>(SHA-256 + Audit Log)"]
+    C --> D["4. Parse & Index<br/>(Events + FTS5 + ChromaDB)"]
+    D --> E["5. Hybrid Retrieval<br/>(Lexical + Dense + RRF + Rerank)"]
+    E --> F["6. Privacy-Masked Query<br/>(L0-L3 + Prompt Isolation)"]
+    F --> G["7. Local LLM Extraction<br/>(Grounded Claim Proposals)"]
+    G --> H["8. Deterministic Verification<br/>(Read-Only SQLite Rules)"]
+    H --> I["9. Timeline, Intelligence & Legal Mapping<br/>(Sessions, ATT&CK, BNS/BSA/IT Act)"]
+    I --> J["10. Reports & Audit Verification<br/>(HTML/MD/JSON + BSA s.63 Draft + Chain Check)"]
+```
 
 ---
 
-## 7. Repository Structure
+## Privacy and Security
+
+ForensicLens implements layered software controls for sensitive forensic workflows:
+- **Case-Level Data Separation:** Each case uses an isolated directory and SQLite database (`data/cases/<case_id>/case.db`) with identifier validation (`SAFE_ID_REGEX`) to block path traversal.
+- **Evidence Hashing & Provenance:** Artifacts are SHA-256 hashed on ingestion, tracked with byte offsets/line numbers, and re-verifiable on demand.
+- **Pseudonymization Tiers (`L0`–`L3`):** Configurable per-case masking (`L0` unredacted with explicit confirmation, `L1` basic PII/secret redaction, `L2` deterministic vault tokenization preserving private RFC1918 IPs, `L3` strict tokenization). The current vault encrypts tokens using **SHA-256-CTR + HMAC-SHA256** (not AES-GCM), and case databases use **SQLite + FTS5** (not SQLCipher).
+- **Credential-Verified Re-identification:** `POST /api/cases/{case_id}/privacy/reidentify` authenticates examiners via `X-Examiner-Token` against `FORENSICLENS_EXAMINER_TOKENS` (`hmac.compare_digest`) and enforces `FORENSICLENS_REIDENTIFY_ALLOWED_EXAMINERS` independently of request body flags. Unconfigured credentials fail closed (`503`/`403`), header mismatches are rejected (`403`), and production mode disables header-based auth (`403`) pending an external identity provider.
+- **Prompt-Injection Isolation & Read-Only Verification:** Untrusted log text is XML/CDATA-isolated before LLM prompting, and `DeterministicVerificationEngine` executes over read-only SQLite connections (`PRAGMA query_only = ON`).
+- **Audit-Chain Verification & Offline Behavior:** Security-sensitive operations append to `audit_records` with SHA-256 hash chaining. Software-level offline flags (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `CHROMA_TELEMETRY=false`) disable external calls at runtime; this does not constitute physical air-gapping, WORM storage, or guaranteed court admissibility.
+
+---
+
+## Demonstration and Verification
+
+The following results were observed during the **November 29, 2026** verification run on temporary test cases (`CASE-3E876C3B` and `CASE-DEMO` preserved unmodified):
+
+- **Backend Targeted Pytest Suites:** `163 passed, 1 skipped, 0 failed` across 11 targeted suites (`test_legal_api.py` `57/57`; `test_privacy_gateway.py` `4/4`; `test_foundations_integrity_auth.py` `4/4`; plus evidence, parser, retrieval, verification, timeline, audit, and reporting suites). *(The full backend suite was not run in a single process to avoid simultaneous multi-GB GGUF allocations.)*
+- **Frontend Tests & Build:** `140 passed, 0 failed` across 28 suites (`npm test` against live backend); `tsc --noEmit && vite build` passed with `0` errors.
+- **Headless Chrome CDP Verification:** `0` console errors, `0` page errors, and `0` horizontal overflow across desktop (`1440×900`) and mobile (`375×812`) checks.
+- **Fresh-Case End-to-End & Security Run (`LLM_PROVIDER=llama_cpp`, `67.17s`):** Verified case creation, evidence upload/SHA-256 verification, OpenSSH parsing, all 4 retrieval modes (`KEYWORD_ONLY`, `SEMANTIC_ONLY`, `HYBRID`, `HYBRID_RERANKED`), Qwen2.5-1.5B investigation (`49.2s`) with prompt-injection detection (`promptInjectionSignalsDetected=1`), credential-verified privacy re-identification (`401`/`403`/`200` + cross-case `0` replacements), legal mapping, BSA Section 63 `DRAFT` certificate generation, HTML report export, and `auditChainValid=true`.
+
+> **Note:** These figures reflect the November 29, 2026 verification run in the author's local Windows environment and are not permanent cross-environment guarantees. See [Benchmarks](docs/research/BENCHMARKS.md) and [Evaluation](docs/research/EVALUATION.md) for methodology.
+
+---
+
+## Installation and Setup
+
+### Prerequisites
+- Python `3.10+` (tested on `3.10.11`)
+- Node.js `18+` / `npm` (tested on Node `v24.12.0`)
+- Local model artifacts (manual placement; no automatic downloads in offline mode)
+
+### 1. Clone and Configure Environment
+```powershell
+git clone <repository-url>
+cd forensiclens
+Copy-Item .env.example .env
+```
+
+### 2. Backend Setup
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Optional local LLM inference support (`LLM_PROVIDER=llama_cpp`, Windows CPU wheel):
+```powershell
+.venv\Scripts\python.exe -m pip install --no-deps --only-binary=:all: --require-hashes -r requirements-llm.txt
+```
+
+Place `qwen2.5-1.5b-instruct-q4_k_m.gguf` (`1,117,320,736` bytes, SHA-256 `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e`) in `data/models/`, and ensure `BAAI/bge-small-en-v1.5` and `BAAI/bge-reranker-base` are staged in your local HuggingFace cache when running `SEMANTIC_ONLY`/`HYBRID` modes offline.
+
+### 3. Frontend Setup
+```powershell
+cd ..\frontend
+npm install
+```
+
+### 4. Start the Application
+Case databases (`data/cases/<case_id>/case.db`) are initialized automatically when a case is created via the UI or API.
+
+**Backend (PowerShell, from repo root):**
+```powershell
+$env:LLM_PROVIDER = "llama_cpp"
+$env:LLM_MODEL_PATH = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+$env:FORENSICLENS_EXAMINER_TOKENS = "EXAMINER-LEAD:<set-lead-secret>"
+$env:FORENSICLENS_REIDENTIFY_ALLOWED_EXAMINERS = "EXAMINER-LEAD"
+Set-Location backend
+.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+**Frontend (separate terminal, from repo root):**
+```powershell
+Set-Location frontend
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+Access the UI at `http://127.0.0.1:5173/` and API health at `http://127.0.0.1:8000/api/health`.
+
+---
+
+## Project Structure
 
 ```text
 forensiclens/
-│
+├── README.md
+├── docker-compose.yml
+├── .env.example
 ├── backend/
+│   ├── main.py
+│   ├── requirements.txt
+│   ├── requirements-llm.txt
 │   ├── app/
-│   │   ├── api/            # REST API endpoints & route handlers
-│   │   ├── cases/          # Case management, lifecycle & metadata
-│   │   ├── evidence/       # Evidence models, indexing & raw storage
-│   │   ├── parsers/        # Pluggable forensic log parsers, registry & persistence
-│   │   ├── ingestion/      # Forensic artifact ingestion orchestration
-│   │   ├── retrieval/      # FTS5 lexical, Chroma dense, RRF & rerankers
-│   │   ├── correlation/    # Timeline reconstruction & session correlation
-│   │   ├── behaviour/      # MITRE ATT&CK behavioural mapping
-│   │   ├── legal/          # Indian legal statutes & elements mapping
-│   │   ├── privacy/        # Pseudonymization vault, masking & redaction
-│   │   ├── llm/            # llama.cpp integration & structured prompt runner
-│   │   ├── verification/   # Deterministic claim verification engine
-│   │   ├── reports/        # Forensic report & BSA s.63 certificate export
-│   │   ├── audit/          # Cryptographic hash-chained audit trail
-│   │   └── jobs/           # Background asynchronous job workers
-│   ├── tests/              # Unit, integration, and security test suites
-│   ├── migrations/         # Database migrations (PostgreSQL scale target)
-│   └── .gitignore          # Backend-specific ignore rules
-│
+│   │   ├── api/            # FastAPI routers & auth dependencies
+│   │   ├── audit/          # Hash-chained audit ledger
+│   │   ├── behaviour/      # MITRE ATT&CK mapping
+│   │   ├── cases/          # Case SQLite DB lifecycle
+│   │   ├── correlation/    # Sessions, entities, patterns & integrity
+│   │   ├── evidence/       # Content-addressed storage & SHA-256 verify
+│   │   ├── investigation/  # Grounded investigation orchestrator
+│   │   ├── legal/          # Indian statutory KB & temporal gating
+│   │   ├── llm/            # llama.cpp & deterministic/fake providers
+│   │   ├── parsers/        # OpenSSH, Syslog, Apache & Generic parsers
+│   │   ├── privacy/        # L0-L3 gateway & SHA-256-CTR/HMAC vault
+│   │   ├── reports/        # HTML/MD/JSON & BSA s.63 draft generator
+│   │   ├── retrieval/      # FTS5, ChromaDB, RRF, reranker & graph
+│   │   └── verification/   # Claim extraction & deterministic rules
+│   └── tests/              # Pytest unit, security & integration suites
 ├── frontend/
+│   ├── package.json
 │   ├── src/
-│   │   ├── components/     # Reusable UI widgets & design system primitives
-│   │   ├── pages/          # Application views (Case, Investigation, Legal, Audit)
-│   │   ├── api/            # API client bindings
-│   │   ├── types/          # TypeScript domain models & contracts
-│   │   └── lib/            # Utilities, formatters & state management
-│   └── .gitignore          # Frontend-specific ignore rules
-│
-├── data/
-│   ├── cases/              # Local per-case encrypted databases (gitignored)
-│   └── models/             # Local GGUF & transformer weights (gitignored)
-│
-├── benchmark/              # Benchmark evaluation datasets & test suites
-├── scripts/                # Development, setup & data seeding scripts
-│
-├── docs/                   # System design & architecture specifications
-│   ├── README.md           # Master documentation index
-│   ├── architecture/       # Subsystem architectural blueprints
-│   ├── implementation/     # Milestone implementation reports
-│   ├── engineering-notes/  # Technical hardening & verification notes
-│   ├── evaluation/         # Empirical benchmark & evaluation reports
-│   ├── PRD.md              # Product Requirements Document (v1.1)
-│   ├── DESIGN_SYSTEM.md    # UI / UX Design System specifications
-│   ├── ARCHITECTURE.md     # System architecture & security documentation
-│   └── DATABASE.md         # Database schema & entity design
-│
-├── .env.example            # Baseline environment configuration template
-├── .gitignore              # Repository gitignore (strict forensics exclusions)
-├── README.md               # Repository documentation
-└── docker-compose.yml      # Local isolated container configuration
+│   │   ├── components/     # Layout shell & UI primitives
+│   │   ├── context/        # Active case & theme state
+│   │   ├── pages/          # 18 investigative workspace views
+│   │   ├── routes/         # React Router configuration
+│   │   ├── services/       # Typed REST API clients
+│   │   └── types/          # TypeScript domain contracts
+│   └── tests/              # Node built-in unit & integration tests
+├── data/                   # Runtime cases, legal KB & models (gitignored)
+├── scripts/
+└── docs/
+    ├── README.md
+    ├── PRD.md
+    ├── ARCHITECTURE.md
+    ├── DATABASE.md
+    ├── DESIGN_SYSTEM.md
+    ├── BACKEND_SECURITY_AND_PRIVACY.md
+    ├── research/
+    ├── implementation/
+    └── reports/
 ```
 
 ---
 
-## 8. Documentation
+## Documentation
 
-Comprehensive project documentation is organized in the [`docs/`](docs/README.md) directory:
-
-- **[Documentation Index](docs/README.md)**: Master catalog of core specifications, research, milestone summaries, and final reports.
-- **Core Specifications**: [Product Requirements (PRD)](docs/PRD.md), [System Architecture](docs/ARCHITECTURE.md), [Database Schema](docs/DATABASE.md), [Design System](docs/DESIGN_SYSTEM.md), and [Backend Security & Privacy](docs/BACKEND_SECURITY_AND_PRIVACY.md).
-- **[Research & Benchmarks](docs/research/)**: [Empirical Benchmarks](docs/research/BENCHMARKS.md) and [Quality Evaluation](docs/research/EVALUATION.md).
-- **[Implementation Summaries](docs/implementation/)**: Milestone summaries for B3, B4, B5, and C2.
-- **[Final Reports](docs/reports/)**: [Final Project Completion Audit](docs/reports/FINAL_PROJECT_COMPLETION_AUDIT.md) and [Final Claim Extraction Acceptance Report](docs/reports/FINAL_CLAIM_EXTRACTION_ACCEPTANCE_REPORT.md).
-
----
-
-## 9. Security and Privacy Note
-
-ForensicLens is designed specifically for handling sensitive forensic data and evidentiary material:
-
-- **Local Data Isolation**: Real case databases (`data/cases/*`) and local model weights (`data/models/*`) are strictly excluded from version control via `.gitignore`.
-- **Zero Cloud Leakage**: The runtime configuration disables cloud telemetry (`CHROMA_TELEMETRY=false`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`).
-- **Loopback Enforcement**: Local development servers and Docker network configurations bind exclusively to `127.0.0.1`.
-- **Integrity by Design**: Evidence files must never be modified in-place; all evidence parsing maintains cryptographic hash chains for legal defensibility.
+- [Documentation Index](docs/README.md)
+- [Product Requirements Document (PRD)](docs/PRD.md)
+- [System Architecture](docs/ARCHITECTURE.md)
+- [Database Schema](docs/DATABASE.md)
+- [Design System](docs/DESIGN_SYSTEM.md)
+- [Backend Security & Privacy](docs/BACKEND_SECURITY_AND_PRIVACY.md)
+- [Empirical Benchmarks](docs/research/BENCHMARKS.md)
+- [Quality Evaluation](docs/research/EVALUATION.md)
+- [Implementation Milestone Summaries](docs/implementation/C2_COMPLETION_SUMMARY.md) ([B3](docs/implementation/B3_LLM_PIPELINE_SUMMARY.md), [B4](docs/implementation/B4_LEGAL_AND_REPORTING_SUMMARY.md), [B5](docs/implementation/B5_FRONTEND_REDESIGN_SUMMARY.md))
+- [Final Project Completion Audit](docs/reports/FINAL_PROJECT_COMPLETION_AUDIT.md)
+- [Final Claim Extraction Acceptance Report](docs/reports/FINAL_CLAIM_EXTRACTION_ACCEPTANCE_REPORT.md)
 
 ---
 
-## 10. Development Roadmap
+## Limitations and Future Scope
 
-- [x] **Phase 0: Project Inception & Foundation**
-  - Specification & requirements definition (PRD, Architecture, Database, Design System).
-  - Repository scaffold, security policies, and environment setup.
-  - Minimal FastAPI backend service with health probes.
-- [/] **Phase 1: Ingestion, Evidence Storage & Audit Logging**
-  - [x] SQLite + FTS5 per-case database foundation & migration integrity.
-  - [x] Content-addressed immutable evidence ingestion & SHA-256 validation.
-  - [x] Pluggable parser foundation & OpenSSH authentication log parser.
-  - [x] Raw record & normalized event database persistence (ackend/app/parsers/persistence.py).
-  - [ ] Additional forensic parsers (syslog, Apache, Windows Event Logs, bash history).
-  - [ ] Tamper-evident hash-chained audit logging.
-- [ ] **Phase 2: Hybrid Retrieval & Timeline Correlation**
-  - SQLite FTS5 lexical indexing.
-  - Sentence-transformers embedding generation & ChromaDB vector indexing.
-  - RRF fusion and Cross-Encoder reranking pipeline.
-  - Sessionization and temporal timeline correlation.
-- [ ] **Phase 3: Privacy Gateway & Local LLM Integration**
-  - Reversible pseudonymization vault (L1, L2, L3 redaction levels).
-  - Local `llama.cpp` integration with GBNF grammar constraints for JSON outputs.
-- [ ] **Phase 4: Claim Verification & Indian Legal Mapping**
-  - Deterministic claim-to-evidence grounding verification.
-  - Indian legal provision ingestion (BNS, BSA s.63, IT Act) and elements-of-offence matching.
-  - Anti-forensic indicator detection.
-- [ ] **Phase 5: Investigation Workspace & Report Generation**
-  - Full React + Vite + Tailwind investigation UI.
-  - Automated report builder and Section 63 BSA electronic evidence certificate generation.
-- [ ] **Phase 6: Benchmarking & Defense Readiness**
-  - ForensicLens-Bench evaluation (retrieval metrics, verification accuracy, injection resistance).
+- **Partial Multilingual Dense Retrieval:** Hindi/Hinglish normalization + FTS5 lexical search is implemented; dense cross-lingual embeddings remain unavailable without `BAAI/bge-m3`.
+- **CPU Inference Latency & Yield:** Local `qwen2.5-1.5b-instruct-q4_k_m.gguf` CPU inference takes ~18–49 seconds per investigation and can emit mismatched or truncated citations, which the citation validator rejects or the deterministic verifier marks `UNVERIFIED`.
+- **Production Authentication:** Header-based examiner credentials (`FORENSICLENS_EXAMINER_TOKENS`) are rejected in `production` mode (`HTTP 403`); production deployment requires an external identity provider (OIDC/OAuth2 proxy or mTLS).
+- **Storage & Vault Cryptography:** `CasePrivacyVault` uses SHA-256-CTR + HMAC-SHA256 and case databases use SQLite + FTS5; AES-256-GCM and SQLCipher database-at-rest encryption remain future hardening items.
+
+---
+
+## Disclaimer
+
+ForensicLens is an academic and research prototype. Automated timeline correlations, MITRE ATT&CK mappings, statutory provision suggestions, and BSA Section 63(4) **DRAFT** certificate templates provide investigative decision support only; they do not constitute legal advice, establish physical operator attribution, or guarantee courtroom admissibility without independent human verification and formal execution.
+
+---
+
+## License and Acknowledgements
+
+No `LICENSE` file is currently present in the repository; licensing terms have not yet been specified.
+
+Built with open-source components including FastAPI, SQLite FTS5, ChromaDB, Sentence-Transformers (`BAAI/bge-small-en-v1.5`, `BAAI/bge-reranker-base`), `llama-cpp-python`, Qwen2.5-1.5B-Instruct, React, Vite, and Tailwind CSS.
