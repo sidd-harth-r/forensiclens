@@ -24,3 +24,45 @@ export interface ReportListResponse {
   items: ReportRecord[];
   total: number;
 }
+
+export interface BsaCertificateArtifact {
+  evidenceId: string;
+  originalFilename: string;
+  sha256Hash: string;
+  sizeBytes: number;
+  format: string;
+  totalLines: number;
+  parsedLines: number;
+  ingestedAtUtc: string;
+}
+
+export interface BsaCertificateIntegrityDisclosure {
+  findingType: string;
+  severity: string;
+  evidenceId?: string | null;
+  summary: string;
+}
+
+export interface BsaCertificateDraft {
+  status: string;
+  watermark: string;
+  caseId: string;
+  caseName: string;
+  generatedAtUtc: string;
+  draftSha256: string;
+  custodianName: string;
+  expertName: string;
+  deviceParticulars: string;
+  observedHosts: string[];
+  observedSources: string[];
+  artifacts: BsaCertificateArtifact[];
+  integrityDisclosures: BsaCertificateIntegrityDisclosure[];
+  humanAttestationRequired: boolean;
+  markdown: string;
+}
+
+export interface GenerateCertificateDraftParams {
+  custodianName?: string;
+  expertName?: string;
+  deviceParticulars?: string;
+}

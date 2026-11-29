@@ -1,5 +1,11 @@
 import { apiClient, resolveApiMode, buildUrl } from "./apiClient.ts";
-import type { GenerateReportRequest, ReportListResponse, ReportRecord } from "../types/report.ts";
+import type {
+  BsaCertificateDraft,
+  GenerateCertificateDraftParams,
+  GenerateReportRequest,
+  ReportListResponse,
+  ReportRecord,
+} from "../types/report.ts";
 
 export interface ReportsServiceOptions {
   apiMode?: boolean;
@@ -87,6 +93,27 @@ export async function getReportContent(
   }
 
   return "Fixture mode: report content not available without live backend.";
+}
+
+export async function generateCertificateDraft(
+  caseId: string,
+  params?: GenerateCertificateDraftParams,
+  options?: ReportsServiceOptions
+): Promise<BsaCertificateDraft> {
+  const activeApiMode = resolveApiMode(options?.apiMode);
+  if (activeApiMode) {
+    const query: Record<string, string> = {};
+    if (params?.custodianName?.trim()) query.custodian_name = params.custodianName.trim();
+    if (params?.expertName?.trim()) query.expert_name = params.expertName.trim();
+    if (params?.deviceParticulars?.trim()) query.device_particulars = params.deviceParticulars.trim();
+    return await apiClient.post<BsaCertificateDraft>(
+      `/api/cases/${encodeURIComponent(caseId)}/reports/certificate-draft`,
+      undefined,
+      { params: query, signal: options?.signal }
+    );
+  }
+
+  throw new Error("BSA Section 63 certificate draft generation requires live API mode.");
 }
 
 export function getReportDownloadUrl(caseId: string, reportId: string): string {

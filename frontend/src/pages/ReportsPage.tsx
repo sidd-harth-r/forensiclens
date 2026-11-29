@@ -24,11 +24,13 @@ import { ErrorState } from "@/components/common/ErrorState";
 import { EmptyState } from "@/components/common/EmptyState";
 import {
   generateReport,
+  generateCertificateDraft,
   listReports,
   getReportContent,
   getReportDownloadUrl,
 } from "@/services/reports";
-import { ReportRecord, ReportFormat } from "@/types/report";
+import { BsaCertificateDraft, ReportRecord, ReportFormat } from "@/types/report";
+import { Notice } from "@/components/common/Notice";
 import { describeError } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +53,14 @@ export function ReportsPage() {
   const [selectedReport, setSelectedReport] = useState<ReportRecord | null>(null);
   const [previewContent, setPreviewContent] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+
+  // BSA Section 63 Draft State
+  const [certOpen, setCertOpen] = useState(false);
+  const [certLoading, setCertLoading] = useState(false);
+  const [custodianName, setCustodianName] = useState("");
+  const [certExpertName, setCertExpertName] = useState("Lead Forensic Examiner");
+  const [deviceParticulars, setDeviceParticulars] = useState("");
+  const [certDraft, setCertDraft] = useState<BsaCertificateDraft | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
@@ -143,6 +153,18 @@ export function ReportsPage() {
             >
               <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} aria-hidden="true" />
               Refresh
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setCertDraft(null);
+                setCertOpen(true);
+              }}
+              disabled={!currentCase}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              BSA Sec. 63 Draft
             </Button>
             <Button
               variant="primary"
@@ -389,6 +411,122 @@ export function ReportsPage() {
             {previewContent}
           </pre>
         )}
+      </Dialog>
+
+      {/* BSA Section 63 Certificate Draft Dialog */}
+      <Dialog
+        open={certOpen}
+        onClose={() => setCertOpen(false)}
+        title="BSA Section 63 Certificate Draft (FR-37)"
+        description="Generates a watermarked DRAFT Schedule template grounded in case evidence SHA-256 hashes."
+        size="xl"
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setCertOpen(false)}>
+              Close
+            </Button>
+            {certDraft && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  const blob = new Blob([certDraft.markdown], { type: "text/markdown;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `${certDraft.caseId}_bsa_sec63_draft.md`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Download Draft (.md)
+              </Button>
+            )}
+            <Button
+              type="submit"
+              form="bsa-cert-form"
+              variant="primary"
+              size="sm"
+              loading={certLoading}
+            >
+              {certDraft ? "Regenerate Draft" : "Generate Draft"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Notice tone="warning" title="DRAFT TEMPLATE ONLY — NOT AN EXECUTED ADMISSIBILITY CERTIFICATE">
+            <p className="text-xs">
+              This draft is generated from persisted case evidence metadata and SHA-256 digests. It does not establish court admissibility and requires independent custodian verification and physical/digital signature under Bharatiya Sakshya Adhiniyam, 2023 Section 63(4).
+            </p>
+          </Notice>
+
+          <form
+            id="bsa-cert-form"
+            className="grid gap-3 sm:grid-cols-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!currentCase?.caseId) return;
+              setCertLoading(true);
+              try {
+                const res = await generateCertificateDraft(currentCase.caseId, {
+                  custodianName,
+                  expertName: certExpertName,
+                  deviceParticulars,
+                });
+                setCertDraft(res);
+                toast.success("BSA Section 63 draft certificate generated");
+              } catch (err) {
+                toast.error(describeError(err, "Failed to generate BSA Section 63 draft"));
+              } finally {
+                setCertLoading(false);
+              }
+            }}
+          >
+            <Field label="Custodian / Person in charge" htmlFor="bsa-custodian">
+              <Input
+                id="bsa-custodian"
+                value={custodianName}
+                onChange={(e) => setCustodianName(e.target.value)}
+                placeholder="Name & designation (optional)"
+              />
+            </Field>
+            <Field label="Expert / Examiner" htmlFor="bsa-expert">
+              <Input
+                id="bsa-expert"
+                value={certExpertName}
+                onChange={(e) => setCertExpertName(e.target.value)}
+                placeholder="Examiner name & designation"
+              />
+            </Field>
+            <Field label="Device particulars" htmlFor="bsa-device">
+              <Input
+                id="bsa-device"
+                value={deviceParticulars}
+                onChange={(e) => setDeviceParticulars(e.target.value)}
+                placeholder="Host / OS / storage particulars"
+              />
+            </Field>
+          </form>
+
+          {certDraft && (
+            <div className="space-y-3">
+              <div className="rounded border border-status-warning/40 bg-status-warning/10 px-3 py-2 font-mono text-2xs font-semibold text-status-warning">
+                {certDraft.watermark}
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-2xs text-text-muted font-mono">
+                <span>Case: {certDraft.caseId}</span>
+                <span>Evidence items: {certDraft.artifacts.length}</span>
+                <span>Integrity disclosures: {certDraft.integrityDisclosures.length}</span>
+                <span>Draft SHA-256: {certDraft.draftSha256.slice(0, 16)}…</span>
+              </div>
+              <pre className="max-h-[380px] overflow-auto rounded border border-border-subtle bg-surface-subtle p-4 font-mono text-xs leading-relaxed text-text-primary whitespace-pre-wrap">
+                {certDraft.markdown}
+              </pre>
+            </div>
+          )}
+        </div>
       </Dialog>
     </>
   );

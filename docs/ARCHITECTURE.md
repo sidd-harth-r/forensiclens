@@ -914,7 +914,7 @@ Timeline / Session Correlation
 Retrieval (SQL, FTS5, Vector)
 ```
 
-See [`docs/PARSERS.md`](PARSERS.md) for the complete parser subsystem architecture, interface definitions, OpenSSH normalization rules, and database persistence mechanics (`backend/app/parsers/persistence.py`).
+See `backend/app/parsers/` (including `openssh.py`, `syslog.py`, `apache.py`, `generic.py`, and `persistence.py`) for parser interface definitions, normalization rules, and database persistence mechanics.
 
 ### Immutability
 

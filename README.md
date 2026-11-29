@@ -161,11 +161,11 @@ forensiclens/
 
 Comprehensive project documentation is organized in the [`docs/`](docs/README.md) directory:
 
-- **[Documentation Index](docs/README.md)**: Master catalog and overview of all architectural specifications, implementation reports, and engineering notes.
-- **[Architecture Specifications](docs/architecture/)**: Authoritative subsystem blueprints, including the [B4.3.4 Hybrid Legal Retrieval Architecture](docs/architecture/B434_HYBRID_LEGAL_RETRIEVAL_ARCHITECTURE.md).
-- **[Implementation Milestone Reports](docs/implementation/)**: Verified delivery reports for legal foundations, lexical retrieval, and hybrid retrieval.
-- **[Engineering & Hardening Notes](docs/engineering-notes/legal-retrieval/)**: Hardening iterations covering atomic index activation, post-swap rollback protocols, strict pointer resolution, and exception classification corrections.
-- **Core Specifications**: [Product Requirements (PRD)](docs/PRD.md), [System Architecture](docs/ARCHITECTURE.md), [Database Schema](docs/DATABASE.md), and [Design System](docs/DESIGN_SYSTEM.md).
+- **[Documentation Index](docs/README.md)**: Master catalog of core specifications, research, milestone summaries, and final reports.
+- **Core Specifications**: [Product Requirements (PRD)](docs/PRD.md), [System Architecture](docs/ARCHITECTURE.md), [Database Schema](docs/DATABASE.md), [Design System](docs/DESIGN_SYSTEM.md), and [Backend Security & Privacy](docs/BACKEND_SECURITY_AND_PRIVACY.md).
+- **[Research & Benchmarks](docs/research/)**: [Empirical Benchmarks](docs/research/BENCHMARKS.md) and [Quality Evaluation](docs/research/EVALUATION.md).
+- **[Implementation Summaries](docs/implementation/)**: Milestone summaries for B3, B4, B5, and C2.
+- **[Final Reports](docs/reports/)**: [Final Project Completion Audit](docs/reports/FINAL_PROJECT_COMPLETION_AUDIT.md) and [Final Claim Extraction Acceptance Report](docs/reports/FINAL_CLAIM_EXTRACTION_ACCEPTANCE_REPORT.md).
 
 ---
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Moon, Sun, Server, Shield, SlidersHorizontal, Palette, RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Panel } from "@/components/ui/Card";
@@ -115,10 +116,17 @@ export function SettingsPage() {
           </p>
         </Panel>
 
-        <Panel title="Privacy & pseudonymization" icon={<Shield />} actions={<PlannedBadge />}>
+        <Panel
+          title="Privacy & pseudonymization"
+          icon={<Shield />}
+          actions={
+            <Link to="/privacy">
+              <Button variant="secondary" size="sm">Open Privacy Gateway</Button>
+            </Link>
+          }
+        >
           <Notice tone="info" className="mb-3">
-            Privacy levels are part of the platform design but are not yet configurable from the UI. They are listed here for
-            reference only; nothing on this page changes how evidence is processed.
+            Case-scoped privacy tiers (L0–L3) and authorized vault re-identification are configured per case on the Privacy Gateway page.
           </Notice>
           <ol className="divide-y divide-border-subtle rounded border border-border">
             {PRIVACY_LEVELS.map((l) => (

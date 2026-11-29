@@ -35,3 +35,14 @@ export interface ProcessEvidenceResult {
   status: EvidenceParserStatus;
   errorSummary?: string | null;
 }
+
+export interface EvidenceIntegrityVerificationResult {
+  evidenceId: string;
+  caseId: string;
+  verified: boolean;
+  status: "VERIFIED" | "MISMATCH" | "MISSING" | string;
+  expectedHash: string;
+  actualHash?: string | null;
+  verifiedAt: string;
+  message: string;
+}

@@ -69,7 +69,7 @@ def test_l0_confirmation_and_config_persistence(privacy_case):
     assert l0_cfg["l0ConfirmedAt"] is not None
 
 
-def test_l0_through_l3_masking_and_case_consistent_reidentification(privacy_case):
+def test_l0_through_l3_masking_and_case_consistent_reidentification(privacy_case, monkeypatch):
     case_id = privacy_case["case_id"]
     case_dir = privacy_case["case_dir"]
     conn = privacy_case["conn"]
@@ -126,11 +126,12 @@ def test_l0_through_l3_masking_and_case_consistent_reidentification(privacy_case
     assert auth_exc.value.status_code == 401
 
     # Authorized re-identification with server-verified examiner restores exact original text
+    monkeypatch.setenv("FORENSICLENS_REIDENTIFY_ALLOWED_EXAMINERS", "EXAMINER-1")
     restored = reidentify_case_text(
         case_id=case_id,
         payload=ReidentifyRequest(text=resp_a["transformedText"], authorized=False),
         conn=conn,
-        current_examiner="EXAMINER-1",
+        verified_examiner="EXAMINER-1",
     )
     assert restored["restoredText"] == sample
     assert restored["replacements"] >= 5
@@ -169,56 +170,106 @@ def test_reidentify_http_auth_authorization_and_cross_case(privacy_case, tmp_pat
     test_app.include_router(privacy_router)
     client = TestClient(test_app)
 
-    # 1. Missing X-Examiner-Id -> 401 even when authorized=True in body
+    # 1. Missing FORENSICLENS_EXAMINER_TOKENS -> fails closed (503) even with X-Examiner-Id and authorized=True
+    monkeypatch.delenv("FORENSICLENS_EXAMINER_TOKENS", raising=False)
+    monkeypatch.delenv("FORENSICLENS_REIDENTIFY_ALLOWED_EXAMINERS", raising=False)
+    r_unconfigured = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        headers={"X-Examiner-Id": "EXAMINER-LEAD"},
+        json={"text": masked, "authorized": True},
+    )
+    assert r_unconfigured.status_code == 503
+
+    # Configure server-side examiner credentials
+    monkeypatch.setenv("FORENSICLENS_EXAMINER_TOKENS", "EXAMINER-1:tok-examiner-1,EXAMINER-LEAD:tok-examiner-lead")
+
+    # 2. Missing X-Examiner-Token -> 401 even when X-Examiner-Id and authorized=True are supplied
     r_unauth = client.post(
         f"/api/cases/{case_id}/privacy/reidentify",
+        headers={"X-Examiner-Id": "EXAMINER-LEAD"},
         json={"text": masked, "authorized": True},
     )
     assert r_unauth.status_code == 401
 
-    # 2. Missing/invalid API token when FORENSICLENS_API_TOKEN is configured -> 401 / 403
+    # 3. Invalid X-Examiner-Token -> 403
+    r_bad_tok = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        headers={"X-Examiner-Id": "EXAMINER-LEAD", "X-Examiner-Token": "wrong-secret"},
+        json={"text": masked, "authorized": True},
+    )
+    assert r_bad_tok.status_code == 403
+
+    # 4. Missing/invalid API token when FORENSICLENS_API_TOKEN is configured -> 401
     monkeypatch.setenv("FORENSICLENS_API_TOKEN", "secret-token-123")
     r_no_tok = client.post(
         f"/api/cases/{case_id}/privacy/reidentify",
-        headers={"X-Examiner-Id": "EXAMINER-1"},
+        headers={"X-Examiner-Token": "tok-examiner-lead"},
         json={"text": masked, "authorized": True},
     )
     assert r_no_tok.status_code == 401
 
-    # 3. Examiner not in server-side allowlist -> 403
+    # 5. Unset FORENSICLENS_REIDENTIFY_ALLOWED_EXAMINERS -> fails closed (403)
+    r_no_allowlist = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        headers={"X-Examiner-Token": "tok-examiner-lead", "X-ForensicLens-Token": "secret-token-123"},
+        json={"text": masked, "authorized": True},
+    )
+    assert r_no_allowlist.status_code == 403
+
+    # 6. Spoofed X-Examiner-Id mismatching credential (EXAMINER-1 token + EXAMINER-LEAD header) -> 403
     monkeypatch.setenv("FORENSICLENS_REIDENTIFY_ALLOWED_EXAMINERS", "EXAMINER-LEAD")
+    r_spoof = client.post(
+        f"/api/cases/{case_id}/privacy/reidentify",
+        headers={
+            "X-Examiner-Id": "EXAMINER-LEAD",
+            "X-Examiner-Token": "tok-examiner-1",
+            "X-ForensicLens-Token": "secret-token-123",
+        },
+        json={"text": masked, "authorized": True},
+    )
+    assert r_spoof.status_code == 403
+
+    # 7. Valid credential for non-allowlisted examiner -> 403
     r_forbid = client.post(
         f"/api/cases/{case_id}/privacy/reidentify",
-        headers={"X-Examiner-Id": "EXAMINER-1", "X-ForensicLens-Token": "secret-token-123"},
+        headers={"X-Examiner-Token": "tok-examiner-1", "X-ForensicLens-Token": "secret-token-123"},
         json={"text": masked, "authorized": True},
     )
     assert r_forbid.status_code == 403
 
-    # 4. Authorized allowlisted examiner -> 200 and authenticates via EXAMINER-LEAD
+    # 8. Authorized allowlisted examiner via server-verified credential (even without X-Examiner-Id, and payload.authorized=False ignored) -> 200
     r_ok = client.post(
         f"/api/cases/{case_id}/privacy/reidentify",
-        headers={"X-Examiner-Id": "EXAMINER-LEAD", "X-ForensicLens-Token": "secret-token-123"},
-        json={"text": masked},
+        headers={"X-Examiner-Token": "tok-examiner-lead", "X-ForensicLens-Token": "secret-token-123"},
+        json={"text": masked, "authorized": False},
     )
     assert r_ok.status_code == 200
     assert r_ok.json()["restoredText"] == "alice@corp.example logged in"
     assert r_ok.json()["examinerId"] == "EXAMINER-LEAD"
 
-    # 5. Cross-case re-identification attempt against CASE-PRIV-02 must NOT decrypt CASE-PRIV-01 tokens
+    # Audit log actor must match credential-verified examiner
+    from app.audit.service import AuditService
+
+    audit_items = AuditService.list_records(conn, case_id)
+    reid_events = [a for a in audit_items if a["eventType"] == "PRIVACY_REIDENTIFIED"]
+    assert len(reid_events) == 1
+    assert reid_events[0]["actorId"] == "EXAMINER-LEAD"
+
+    # 9. Cross-case re-identification attempt against CASE-PRIV-02 must NOT decrypt CASE-PRIV-01 tokens
     r_cross = client.post(
         f"/api/cases/{other_case_id}/privacy/reidentify",
-        headers={"X-Examiner-Id": "EXAMINER-LEAD", "X-ForensicLens-Token": "secret-token-123"},
+        headers={"X-Examiner-Token": "tok-examiner-lead", "X-ForensicLens-Token": "secret-token-123"},
         json={"text": masked},
     )
     assert r_cross.status_code == 200
     assert r_cross.json()["replacements"] == 0
     assert "alice@corp.example" not in r_cross.json()["restoredText"]
 
-    # 6. Production mode fails closed on header-based examiner identity -> 403
+    # 10. Production mode fails closed -> 403
     monkeypatch.setenv("ENVIRONMENT", "production")
     r_prod = client.post(
         f"/api/cases/{case_id}/privacy/reidentify",
-        headers={"X-Examiner-Id": "EXAMINER-LEAD", "X-ForensicLens-Token": "secret-token-123"},
+        headers={"X-Examiner-Token": "tok-examiner-lead", "X-ForensicLens-Token": "secret-token-123"},
         json={"text": masked},
     )
     assert r_prod.status_code == 403

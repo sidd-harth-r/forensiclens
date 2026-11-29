@@ -90,6 +90,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description: "Verified evidentiary claims and findings",
       },
       {
+        label: "Intelligence",
+        to: "/intelligence",
+        icon: ScanSearch,
+        availability: "live",
+        description: "Entities, correlations, ATT&CK mapping, hypotheses & graph retrieval",
+      },
+      {
         label: "Legal Mapping",
         to: "/legal",
         icon: Scale,
@@ -115,6 +122,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: History,
         availability: "live",
         description: "Hash-chained audit log and chain verification",
+      },
+      {
+        label: "Privacy Gateway",
+        to: "/privacy",
+        icon: ShieldCheck,
+        availability: "live",
+        description: "Case-scoped L0–L3 redaction and controlled re-identification",
       },
     ],
   },

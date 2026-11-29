@@ -20,6 +20,7 @@ from app.api.deps import (
     require_api_auth,
     validate_identifier,
 )
+from app.audit.service import AuditService
 from app.config import get_max_upload_bytes
 from app.evidence.service import (
     DuplicateEvidenceError,
@@ -312,6 +313,20 @@ def verify_case_evidence_endpoint(
     case_dir = get_verified_case_dir(case_id)
     try:
         res = verify_evidence_integrity_detailed(conn, case_dir, case_id, evidence_id)
+        AuditService.record_event(
+            conn=conn,
+            case_id=case_id,
+            event_type="EVIDENCE_INTEGRITY_VERIFIED",
+            actor_id="examiner",
+            object_type="EVIDENCE",
+            object_id=evidence_id,
+            metadata={
+                "status": res.get("status"),
+                "verified": res.get("verified"),
+                "expectedHash": res.get("expectedHash"),
+                "actualHash": res.get("actualHash"),
+            },
+        )
         return EvidenceIntegrityVerificationResponse(**res)
     except Exception as e:
         from app.evidence.service import EvidenceNotFoundError as EvNF

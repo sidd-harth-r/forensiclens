@@ -1,5 +1,9 @@
 import { FIXTURE_EVIDENCE } from "@/fixtures/evidence";
-import { EvidenceFile, ProcessEvidenceResult } from "@/types/evidence";
+import {
+  EvidenceFile,
+  EvidenceIntegrityVerificationResult,
+  ProcessEvidenceResult,
+} from "@/types/evidence";
 import { apiClient, isApiMode, ApiError } from "@/services/apiClient";
 
 export async function getEvidenceFiles(caseId?: string): Promise<EvidenceFile[]> {
@@ -112,5 +116,33 @@ export async function processEvidence(
     unparsedRecordsCount: 0,
     status: "PARSED",
     errorSummary: null,
+  });
+}
+
+export async function verifyEvidenceIntegrity(
+  caseId: string,
+  evidenceId: string
+): Promise<EvidenceIntegrityVerificationResult> {
+  if (isApiMode) {
+    return await apiClient.post<EvidenceIntegrityVerificationResult>(
+      `/api/cases/${encodeURIComponent(caseId)}/evidence/${encodeURIComponent(evidenceId)}/verify`
+    );
+  }
+
+  const target = FIXTURE_EVIDENCE.find((e) => e.evidenceId === evidenceId);
+  if (!target) {
+    throw new Error(`Evidence ${evidenceId} not found`);
+  }
+  const now = new Date().toISOString();
+  target.hashVerifiedAt = now;
+  return Promise.resolve({
+    evidenceId,
+    caseId,
+    verified: true,
+    status: "VERIFIED",
+    expectedHash: target.objectHash,
+    actualHash: target.objectHash,
+    verifiedAt: now,
+    message: "Fixture SHA-256 verification simulated (preview mode).",
   });
 }

@@ -24,8 +24,17 @@ import { TableSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ErrorState } from "@/components/common/ErrorState";
 import { Notice } from "@/components/common/Notice";
-import { getEvidenceFiles, uploadEvidence, processEvidence } from "@/services/evidence";
-import { EvidenceFile, ProcessEvidenceResult } from "@/types/evidence";
+import {
+  getEvidenceFiles,
+  uploadEvidence,
+  processEvidence,
+  verifyEvidenceIntegrity,
+} from "@/services/evidence";
+import {
+  EvidenceFile,
+  EvidenceIntegrityVerificationResult,
+  ProcessEvidenceResult,
+} from "@/types/evidence";
 import { formatBytes, formatDateTime, describeError } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -62,6 +71,11 @@ export function EvidencePage() {
   // Processing state
   const [processingIds, setProcessingIds] = useState<Set<string>>(new Set());
   const [processingResults, setProcessingResults] = useState<Record<string, ProcessEvidenceResult>>({});
+
+  // Integrity verification state
+  const [verifyingIds, setVerifyingIds] = useState<Set<string>>(new Set());
+  const [verificationResults, setVerificationResults] = useState<Record<string, EvidenceIntegrityVerificationResult>>({});
+  const [verificationErrors, setVerificationErrors] = useState<Record<string, string>>({});
 
   const loadEvidence = useCallback(async () => {
     if (!currentCase?.caseId) {
@@ -176,6 +190,38 @@ export function EvidencePage() {
       toast.error(describeError(err, "Evidence ingestion failed"));
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleVerifyIntegrity = async (ev: EvidenceFile) => {
+    if (!currentCase) return;
+    setVerifyingIds((prev) => new Set(prev).add(ev.evidenceId));
+    setVerificationErrors((prev) => {
+      const next = { ...prev };
+      delete next[ev.evidenceId];
+      return next;
+    });
+    try {
+      const res = await verifyEvidenceIntegrity(currentCase.caseId, ev.evidenceId);
+      setVerificationResults((prev) => ({ ...prev, [ev.evidenceId]: res }));
+      if (res.verified) {
+        toast.success(`SHA-256 verified for ${ev.originalName}`);
+      } else {
+        toast.error(`Integrity check failed (${res.status}) for ${ev.originalName}`, {
+          description: res.message,
+        });
+      }
+      await loadEvidence();
+    } catch (err) {
+      const msg = describeError(err, "Integrity verification failed");
+      setVerificationErrors((prev) => ({ ...prev, [ev.evidenceId]: msg }));
+      toast.error(msg);
+    } finally {
+      setVerifyingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(ev.evidenceId);
+        return next;
+      });
     }
   };
 
@@ -438,12 +484,23 @@ export function EvidencePage() {
         {inspected && (
           <div className="space-y-5">
             <section aria-labelledby="ev-integrity">
-              <h3 id="ev-integrity" className="label-caps mb-2 flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                Integrity
-              </h3>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 id="ev-integrity" className="label-caps flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  Integrity
+                </h3>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={verifyingIds.has(inspected.evidenceId)}
+                  onClick={() => handleVerifyIntegrity(inspected)}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  {verifyingIds.has(inspected.evidenceId) ? "Verifying…" : "Verify SHA-256"}
+                </Button>
+              </div>
               <div className="rounded border border-border bg-surface-subtle p-3">
-                <div className="label-caps mb-1">SHA-256 digest</div>
+                <div className="label-caps mb-1">Expected SHA-256 digest (persisted at ingestion)</div>
                 <HashValue value={inspected.objectHash} label="SHA-256" truncate={false} className="text-text-primary" />
               </div>
               <KeyValueList
@@ -452,11 +509,8 @@ export function EvidencePage() {
                   {
                     label: "Hash last verified (backend)",
                     value: inspected.hashVerifiedAt ? (
-                      <span title="Recorded by the backend when the stored copy was re-hashed and matched (at ingestion). No re-verification can be triggered from the UI, so this is not a live integrity check.">
+                      <span>
                         {formatDateTime(inspected.hashVerifiedAt)}
-                        <span className="block font-sans text-2xs text-text-muted">
-                          Set at ingestion · not a live check
-                        </span>
                       </span>
                     ) : (
                       <span className="text-text-muted">Not recorded</span>
@@ -466,6 +520,45 @@ export function EvidencePage() {
                   { label: "Size", value: `${formatBytes(inspected.objectSizeBytes)} (${inspected.objectSizeBytes.toLocaleString()} bytes)`, mono: true },
                 ]}
               />
+
+              {verificationErrors[inspected.evidenceId] && (
+                <Notice tone="danger" title="Verification request error" className="mt-3">
+                  {verificationErrors[inspected.evidenceId]}
+                </Notice>
+              )}
+
+              {verificationResults[inspected.evidenceId] && (() => {
+                const vr = verificationResults[inspected.evidenceId];
+                const tone = vr.verified ? "info" : "danger";
+                return (
+                  <Notice
+                    tone={tone}
+                    title={`Live verification: ${vr.status}`}
+                    className="mt-3"
+                  >
+                    <p className="text-xs">{vr.message}</p>
+                    <div className="mt-2 space-y-1 font-mono text-2xs">
+                      <div>
+                        <span className="text-text-muted">Expected: </span>
+                        <span className="break-all text-text-primary">{vr.expectedHash}</span>
+                      </div>
+                      <div>
+                        <span className="text-text-muted">Observed: </span>
+                        <span className="break-all text-text-primary">
+                          {vr.actualHash ?? "Unavailable (artifact missing or unreadable)"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-text-muted">Checked (UTC): </span>
+                        <span className="text-text-primary">{formatDateTime(vr.verifiedAt)}</span>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-2xs text-text-muted">
+                      Cryptographic verification confirms only that the stored vault copy matches its ingestion SHA-256 digest; it does not establish external authenticity or truth of log contents.
+                    </p>
+                  </Notice>
+                );
+              })()}
             </section>
 
             <section aria-labelledby="ev-provenance">

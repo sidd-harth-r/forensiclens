@@ -135,6 +135,85 @@ def get_current_examiner(
     return examiner
 
 
+def get_examiner_token_map() -> dict[str, str]:
+    """
+    Parse server-configured examiner credentials from `FORENSICLENS_EXAMINER_TOKENS`.
+
+    Expected format: comma-separated `examiner_id:secret` pairs
+    (e.g. `EXAMINER-LEAD:secret1,EXAMINER-REVIEWER:secret2`).
+    """
+    raw = os.environ.get("FORENSICLENS_EXAMINER_TOKENS", "").strip()
+    if not raw:
+        return {}
+
+    token_map: dict[str, str] = {}
+    for entry in raw.split(","):
+        item = entry.strip()
+        if not item or ":" not in item:
+            continue
+        examiner_id, secret = item.split(":", 1)
+        examiner_id = examiner_id.strip()
+        secret = secret.strip()
+        if not examiner_id or not secret:
+            continue
+        if not SAFE_ID_REGEX.match(examiner_id) or examiner_id.lower() in ("system", "anonymous", "none"):
+            continue
+        token_map[examiner_id] = secret
+    return token_map
+
+
+def require_verified_examiner(
+    x_examiner_token: Optional[str] = Header(default=None, alias="X-Examiner-Token"),
+    x_examiner_id: Optional[str] = Header(default=None, alias="X-Examiner-Id"),
+) -> str:
+    """
+    Authenticate an examiner using a server-verifiable credential (`X-Examiner-Token`).
+
+    `X-Examiner-Id` is never trusted as proof of identity; if supplied alongside a valid
+    credential, any mismatch with the credential's bound examiner ID is rejected with HTTP 403.
+    Fails closed when `FORENSICLENS_EXAMINER_TOKENS` is unset or in production mode.
+    """
+    if is_production_mode():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Credential-header examiner authentication is disabled in production environments without an authenticated identity provider.",
+        )
+
+    token_map = get_examiner_token_map()
+    if not token_map:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Privacy re-identification examiner credentials are not configured (FORENSICLENS_EXAMINER_TOKENS).",
+        )
+
+    if not x_examiner_token or not x_examiner_token.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required: Examiner credential (X-Examiner-Token) must be provided.",
+        )
+
+    provided_token = x_examiner_token.strip()
+    matched_examiner: Optional[str] = None
+    for examiner_id, secret in token_map.items():
+        if hmac.compare_digest(provided_token, secret):
+            matched_examiner = examiner_id
+
+    if not matched_examiner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid examiner credential.",
+        )
+
+    if x_examiner_id is not None and x_examiner_id.strip():
+        if x_examiner_id.strip() != matched_examiner:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Examiner identity header does not match authenticated examiner credential.",
+            )
+
+    return matched_examiner
+
+
 def get_verified_case_dir(case_id: str) -> Path:
     """
     Ensure the case ID is valid and the case directory and database exist.

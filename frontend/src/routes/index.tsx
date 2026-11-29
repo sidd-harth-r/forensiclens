@@ -11,9 +11,11 @@ import { RetrievalPage } from "@/pages/RetrievalPage";
 import { ClaimVerificationPage } from "@/pages/ClaimVerificationPage";
 import { InvestigationPage } from "@/pages/InvestigationPage";
 import { FindingsPage } from "@/pages/FindingsPage";
+import { IntelligencePage } from "@/pages/IntelligencePage";
 import { LegalPage } from "@/pages/LegalPage";
 import { ReportsPage } from "@/pages/ReportsPage";
 import { AuditPage } from "@/pages/AuditPage";
+import { PrivacyPage } from "@/pages/PrivacyPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { InvestigationWorkflowPage } from "@/pages/InvestigationWorkflowPage";
 
@@ -79,6 +81,10 @@ export const router = createBrowserRouter([
         element: <FindingsPage />,
       },
       {
+        path: "intelligence",
+        element: <IntelligencePage />,
+      },
+      {
         path: "legal",
         element: <LegalPage />,
       },
@@ -89,6 +95,10 @@ export const router = createBrowserRouter([
       {
         path: "audit",
         element: <AuditPage />,
+      },
+      {
+        path: "privacy",
+        element: <PrivacyPage />,
       },
       {
         path: "settings",
