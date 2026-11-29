@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
+import { LandingPage } from "@/pages/LandingPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { CasesPage } from "@/pages/CasesPage";
 import { CaseDetailPage } from "@/pages/CaseDetailPage";
@@ -22,12 +23,12 @@ import { InvestigationWorkflowPage } from "@/pages/InvestigationWorkflowPage";
 export const router = createBrowserRouter([
   {
     path: "/",
+    element: <LandingPage />,
+  },
+  {
+    path: "/",
     element: <AppShell />,
     children: [
-      {
-        index: true,
-        element: <Navigate to="/dashboard" replace />,
-      },
       {
         path: "dashboard",
         element: <DashboardPage />,

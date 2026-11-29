@@ -287,6 +287,10 @@ class CaseLegalService:
         conn_legal.execute("BEGIN DEFERRED")
         try:
             if request.legalVersionId:
+                normalized_version = request.legalVersionId
+                composite_prefix = f"{request.legalId}@v"
+                if normalized_version.startswith(composite_prefix):
+                    normalized_version = normalized_version[len(composite_prefix):]
                 prov_row = conn_legal.execute(
                     """
                     SELECT p.*, s.document_sha256 AS source_document_sha256
@@ -294,7 +298,7 @@ class CaseLegalService:
                     LEFT JOIN source_documents s ON s.source_doc_id = p.source_doc_id
                     WHERE p.legal_id = ? AND p.statutory_version = ?
                     """,
-                    (request.legalId, request.legalVersionId),
+                    (request.legalId, normalized_version),
                 ).fetchone()
                 if not prov_row:
                     raise HTTPException(

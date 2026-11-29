@@ -1,6 +1,7 @@
 import { useState, useEffect, type FormEvent } from "react";
 import { Plus, Scale, Calendar } from "lucide-react";
 import type {
+  CaseLegalProvisionItem,
   CreateCaseLegalMappingRequest,
   LegalProvisionDetailResponse,
   ExactCitationMatchResult,
@@ -17,7 +18,12 @@ import { Notice } from "../common/Notice";
 export interface MapProvisionDialogProps {
   open: boolean;
   onClose: () => void;
-  provision: LegalProvisionDetailResponse | ExactCitationMatchResult | LegalCandidateResult | null;
+  provision:
+    | LegalProvisionDetailResponse
+    | ExactCitationMatchResult
+    | LegalCandidateResult
+    | CaseLegalProvisionItem
+    | null;
   onConfirm: (payload: CreateCaseLegalMappingRequest) => Promise<void> | void;
   loading?: boolean;
   initialConductDate?: string | null;
@@ -67,8 +73,13 @@ export function MapProvisionDialog({
 
   if (!provision) return null;
 
-  const legalId = provision.legal_id;
-  const legalVersionId = "legal_version_id" in provision ? provision.legal_version_id : null;
+  const legalId = "legal_id" in provision ? provision.legal_id : provision.provisionId;
+  const legalVersionId =
+    "legal_version_id" in provision
+      ? provision.legal_version_id
+      : "legalVersionId" in provision
+      ? provision.legalVersionId
+      : null;
   const section = "section_number" in provision ? provision.section_number : provision.section;
   const act = "act_name" in provision ? provision.act_name : provision.act;
   const title = "heading" in provision ? provision.heading : provision.title;
