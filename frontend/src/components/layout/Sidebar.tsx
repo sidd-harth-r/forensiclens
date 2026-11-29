@@ -135,10 +135,10 @@ export function Sidebar({ isOpen, onClose, collapsed = false, onToggleCollapse }
           )}
         >
           <NavLink
-            to="/dashboard"
+            to="/"
             onClick={onClose}
-            title="ForensicLens — Investigation workspace"
-            className="flex items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            title="ForensicLens — Back to homepage"
+            className="flex items-center gap-2.5 rounded transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <BrandMark />
             <span className={cn("leading-tight", collapsed && "md:hidden")}>

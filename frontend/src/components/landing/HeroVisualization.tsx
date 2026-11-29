@@ -1,10 +1,36 @@
+import { useState } from "react";
 import { ShieldCheck, Cpu, ScanSearch, Scale, Lock } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+type NodeId = "evidence" | "retrieval" | "privacy" | "verifier";
+
+const NODE_TELEMETRY: Record<NodeId, { tag: string; line: string }> = {
+  evidence: {
+    tag: "[INGEST] SHA-256 + byte offsets persisted",
+    line: "> EV_DEMO_AUTH_LOG parsed 6/6 OpenSSH records (100% coverage)",
+  },
+  retrieval: {
+    tag: "[RETRIEVE] FTS5 + BGE-small + RRF k=60",
+    line: "> Hybrid query matched 6 candidates; reranked via bge-reranker-base",
+  },
+  privacy: {
+    tag: "[PRIVACY] L2 SHA-256-CTR + HMAC-SHA256",
+    line: "> Masked PII tokens prior to Qwen2.5-1.5B GGUF local inference",
+  },
+  verifier: {
+    tag: "[VERIFY] PRAGMA query_only = ON",
+    line: "> RULE_AUTH_FAILURE_V1 matched RAW_EV_DEMO_1 (203.0.113.45:54321)",
+  },
+};
 
 /**
- * Animated forensic intelligence visualization for the hero viewport.
+ * Interactive forensic intelligence visualization for the hero viewport.
  * Displays clearly labeled synthetic metadata transforming into verified intelligence.
  */
 export function HeroVisualization() {
+  const [activeNode, setActiveNode] = useState<NodeId>("verifier");
+  const telemetry = NODE_TELEMETRY[activeNode];
+
   return (
     <div
       className="relative overflow-hidden rounded-lg border border-border bg-surface/95 p-4 shadow-overlay sm:p-5"
@@ -27,9 +53,8 @@ export function HeroVisualization() {
         </span>
       </div>
 
-      {/* Connected node graph (SVG + structured nodes) */}
+      {/* Connected node graph (SVG + interactive nodes) */}
       <div className="relative grid min-w-0 gap-3 sm:grid-cols-2">
-        {/* SVG connecting lines on sm+ */}
         <svg
           viewBox="0 0 400 180"
           className="pointer-events-none absolute inset-0 hidden h-full w-full sm:block"
@@ -38,32 +63,42 @@ export function HeroVisualization() {
         >
           <path
             d="M195 45 L110 95"
-            stroke="rgb(34 211 238 / 0.45)"
-            strokeWidth="1.5"
-            className="fl-dash-flow"
+            stroke={activeNode === "retrieval" || activeNode === "evidence" ? "rgb(34 211 238 / 0.85)" : "rgb(34 211 238 / 0.35)"}
+            strokeWidth={activeNode === "retrieval" || activeNode === "evidence" ? "2" : "1.5"}
+            className="fl-dash-flow transition-all duration-300"
           />
           <path
             d="M205 45 L290 95"
-            stroke="rgb(56 189 248 / 0.45)"
-            strokeWidth="1.5"
-            className="fl-dash-flow"
+            stroke={activeNode === "privacy" || activeNode === "evidence" ? "rgb(56 189 248 / 0.85)" : "rgb(56 189 248 / 0.35)"}
+            strokeWidth={activeNode === "privacy" || activeNode === "evidence" ? "2" : "1.5"}
+            className="fl-dash-flow transition-all duration-300"
           />
           <path
             d="M110 115 L195 155"
-            stroke="rgb(167 139 250 / 0.45)"
-            strokeWidth="1.5"
-            className="fl-dash-flow"
+            stroke={activeNode === "verifier" || activeNode === "retrieval" ? "rgb(167 139 250 / 0.85)" : "rgb(167 139 250 / 0.35)"}
+            strokeWidth={activeNode === "verifier" || activeNode === "retrieval" ? "2" : "1.5"}
+            className="fl-dash-flow transition-all duration-300"
           />
           <path
             d="M290 115 L205 155"
-            stroke="rgb(52 211 153 / 0.45)"
-            strokeWidth="1.5"
-            className="fl-dash-flow"
+            stroke={activeNode === "verifier" || activeNode === "privacy" ? "rgb(52 211 153 / 0.85)" : "rgb(52 211 153 / 0.35)"}
+            strokeWidth={activeNode === "verifier" || activeNode === "privacy" ? "2" : "1.5"}
+            className="fl-dash-flow transition-all duration-300"
           />
         </svg>
 
         {/* Central Evidence Node */}
-        <div className="relative z-10 min-w-0 rounded border border-accent/40 bg-surface-subtle p-3 sm:col-span-2">
+        <button
+          type="button"
+          onClick={() => setActiveNode("evidence")}
+          onMouseEnter={() => setActiveNode("evidence")}
+          className={cn(
+            "fl-spring relative z-10 min-w-0 rounded border p-3 text-left transition-all duration-200 sm:col-span-2",
+            activeNode === "evidence"
+              ? "border-accent bg-surface-subtle shadow-sm"
+              : "border-accent/35 bg-surface-subtle/80 hover:border-accent/70"
+          )}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs font-semibold text-text-primary">
               EV_DEMO_AUTH_LOG
@@ -73,10 +108,20 @@ export function HeroVisualization() {
           <p className="mt-1 truncate font-mono text-2xs text-text-muted">
             sha256:54fa971324529db7cadff6178a9b74c4b5dd25f2741f83a7ef8c8b7990195748
           </p>
-        </div>
+        </button>
 
-        {/* Retrieval & Privacy Node */}
-        <div className="relative z-10 rounded border border-border bg-surface-subtle p-3">
+        {/* Retrieval Node */}
+        <button
+          type="button"
+          onClick={() => setActiveNode("retrieval")}
+          onMouseEnter={() => setActiveNode("retrieval")}
+          className={cn(
+            "fl-spring relative z-10 rounded border p-3 text-left transition-all duration-200",
+            activeNode === "retrieval"
+              ? " -translate-y-0.5 border-accent bg-surface-subtle"
+              : "border-border bg-surface-subtle/80 hover:border-border-strong"
+          )}
+        >
           <div className="flex items-center gap-1.5 text-xs font-medium text-text-primary">
             <ScanSearch className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
             Hybrid Retrieval
@@ -84,21 +129,41 @@ export function HeroVisualization() {
           <p className="mt-1 font-mono text-2xs text-text-muted">
             FTS5 + BGE-small · RRF k=60
           </p>
-        </div>
+        </button>
 
-        {/* Local LLM & Privacy Gate Node */}
-        <div className="relative z-10 rounded border border-border bg-surface-subtle p-3">
+        {/* Privacy & Local LLM Node */}
+        <button
+          type="button"
+          onClick={() => setActiveNode("privacy")}
+          onMouseEnter={() => setActiveNode("privacy")}
+          className={cn(
+            "fl-spring relative z-10 rounded border p-3 text-left transition-all duration-200",
+            activeNode === "privacy"
+              ? "-translate-y-0.5 border-status-human/60 bg-surface-subtle"
+              : "border-border bg-surface-subtle/80 hover:border-border-strong"
+          )}
+        >
           <div className="flex items-center gap-1.5 text-xs font-medium text-text-primary">
             <Lock className="h-3.5 w-3.5 text-status-human" aria-hidden="true" />
-            Privacy & Local LLM
+            Privacy &amp; Local LLM
           </div>
           <p className="mt-1 font-mono text-2xs text-text-muted">
             L2 Masked · Qwen2.5-1.5B GGUF
           </p>
-        </div>
+        </button>
 
         {/* Deterministic Verification & Legal Node */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-subtle p-3 sm:col-span-2">
+        <button
+          type="button"
+          onClick={() => setActiveNode("verifier")}
+          onMouseEnter={() => setActiveNode("verifier")}
+          className={cn(
+            "fl-spring relative z-10 flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-left transition-all duration-200 sm:col-span-2",
+            activeNode === "verifier"
+              ? "border-status-success/60 bg-surface-subtle"
+              : "border-border bg-surface-subtle/80 hover:border-border-strong"
+          )}
+        >
           <div className="flex items-center gap-2">
             <Cpu className="h-3.5 w-3.5 text-status-success" aria-hidden="true" />
             <span className="text-xs font-medium text-text-primary">
@@ -114,18 +179,19 @@ export function HeroVisualization() {
               IT Act s.66 · BSA s.63
             </span>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Terminal-like activity strip */}
-      <div className="mt-4 rounded border border-border-subtle bg-code-bg px-3 py-2 font-mono text-2xs text-code-text">
-        <div className="flex items-center justify-between text-text-muted">
-          <span>[VERIFY] PRAGMA query_only = ON</span>
-          <span>OFFLINE MODE</span>
+      <div
+        key={activeNode}
+        className="fl-tab-panel mt-4 rounded border border-border-subtle bg-code-bg px-3 py-2 font-mono text-2xs text-code-text"
+      >
+        <div className="flex items-center justify-between gap-2 text-text-muted">
+          <span className="truncate">{telemetry.tag}</span>
+          <span className="shrink-0">OFFLINE MODE</span>
         </div>
-        <div className="mt-0.5 truncate text-accent-text">
-          &gt; RULE_AUTH_FAILURE_V1 matched RAW_EV_DEMO_1 (203.0.113.45:54321)
-        </div>
+        <div className="mt-0.5 truncate text-accent-text">{telemetry.line}</div>
       </div>
     </div>
   );

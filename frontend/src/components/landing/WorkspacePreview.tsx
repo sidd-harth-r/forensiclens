@@ -5,14 +5,21 @@ import { Badge } from "@/components/ui/Badge";
 
 type PreviewTab = "evidence" | "timeline" | "verification";
 
+const PREVIEW_TABS: Array<{ id: PreviewTab; label: string }> = [
+  { id: "evidence", label: "Evidence & Integrity" },
+  { id: "timeline", label: "Timeline & Retrieval" },
+  { id: "verification", label: "Claims & Legal" },
+];
+
 export function WorkspacePreview() {
   const [tab, setTab] = useState<PreviewTab>("evidence");
+  const activeIdx = PREVIEW_TABS.findIndex((t) => t.id === tab);
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-overlay">
       {/* Window chrome */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-subtle px-4 py-2.5">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-subtle px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-xs font-semibold text-text-primary">
             ForensicLens Workspace
           </span>
@@ -20,14 +27,19 @@ export function WorkspacePreview() {
             ILLUSTRATIVE PREVIEW · SYNTHETIC DATA
           </Badge>
         </div>
-        <div className="flex gap-1" role="tablist" aria-label="Workspace preview tabs">
-          {(
-            [
-              { id: "evidence", label: "Evidence & Integrity" },
-              { id: "timeline", label: "Timeline & Retrieval" },
-              { id: "verification", label: "Claims & Legal" },
-            ] as const
-          ).map((item) => (
+
+        {/* Watermelon-style sliding pill segmented tabs */}
+        <div
+          className="relative grid grid-cols-3 rounded-md border border-border bg-background/80 p-0.5"
+          role="tablist"
+          aria-label="Workspace preview tabs"
+        >
+          <span
+            aria-hidden="true"
+            className="fl-spring pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded bg-accent-solid transition-transform duration-300"
+            style={{ transform: `translateX(${activeIdx * 100}%)` }}
+          />
+          {PREVIEW_TABS.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -35,10 +47,10 @@ export function WorkspacePreview() {
               aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
               className={cn(
-                "rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                "relative z-10 whitespace-nowrap rounded px-2.5 py-1 text-center text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                 tab === item.id
-                  ? "bg-accent-solid text-accent-on"
-                  : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+                  ? "text-accent-on"
+                  : "text-text-secondary hover:text-text-primary"
               )}
             >
               {item.label}
@@ -48,12 +60,12 @@ export function WorkspacePreview() {
       </div>
 
       {/* Preview body */}
-      <div className="p-4 sm:p-6">
+      <div key={tab} className="fl-tab-panel p-4 sm:p-6">
         {tab === "evidence" && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-border-subtle bg-surface-subtle p-3">
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs font-semibold text-text-primary">
                     demo_auth.log
                   </span>

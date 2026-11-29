@@ -263,6 +263,49 @@
   transform: translateY(0);
 }
 
+/* Watermelon-inspired tactile spotlight & spring transitions */
+.fl-spring {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fl-spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.fl-spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    280px circle at var(--mx, 50%) var(--my, 50%),
+    rgb(var(--accent) / 0.1),
+    transparent 70%
+  );
+  transition: opacity 0.25s ease;
+}
+
+.fl-spotlight-card:hover::before {
+  opacity: 1;
+}
+
+@keyframes fl-tab-enter {
+  from {
+    opacity: 0.6;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fl-tab-panel {
+  animation: fl-tab-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -273,8 +316,13 @@
   .fl-dash-flow,
   .fl-hero-enter,
   .fl-hero-enter-delay-1,
-  .fl-hero-enter-delay-2 {
+  .fl-hero-enter-delay-2,
+  .fl-tab-panel {
     animation: none !important;
+  }
+
+  .fl-spotlight-card::before {
+    display: none !important;
   }
 
   .fl-reveal {

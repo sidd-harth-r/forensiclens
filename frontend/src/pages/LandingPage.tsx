@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -126,8 +126,27 @@ const PRIVACY_CONTROLS = [
   },
 ];
 
+function handleSpotlightMove(e: MouseEvent<HTMLElement>) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+  e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
+}
+
 export function LandingPage() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const [activeStage, setActiveStage] = useState(0);
+  const [workflowPaused, setWorkflowPaused] = useState(false);
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced || workflowPaused) return;
+    const timer = window.setInterval(() => {
+      setActiveStage((prev) => (prev + 1) % WORKFLOW_STAGES.length);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [workflowPaused]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -220,14 +239,14 @@ export function LandingPage() {
               <div className="fl-hero-enter-delay-2 flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   to="/dashboard"
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded bg-accent-solid px-5 text-sm font-semibold text-accent-on transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="fl-spring inline-flex h-10 items-center justify-center gap-2 rounded bg-accent-solid px-5 text-sm font-semibold text-accent-on transition-all duration-200 hover:-translate-y-0.5 hover:bg-accent-hover active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   Enter Investigation Workspace
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <a
                   href="#capabilities"
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded border border-border-strong bg-surface px-4 text-sm font-medium text-text-primary transition-colors hover:border-accent/50 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="fl-spring inline-flex h-10 items-center justify-center gap-1.5 rounded border border-border-strong bg-surface px-4 text-sm font-medium text-text-primary transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/50 hover:bg-surface-subtle active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   Explore Capabilities
                   <ChevronDown className="h-4 w-4 text-text-muted" aria-hidden="true" />
@@ -264,21 +283,45 @@ export function LandingPage() {
             </p>
           </div>
 
-          <div className="fl-reveal relative mt-10 grid gap-4 md:grid-cols-5">
-            {/* Horizontal connecting line on md+ */}
+          <div
+            className="fl-reveal relative mt-10 grid gap-4 md:grid-cols-5"
+            onMouseEnter={() => setWorkflowPaused(true)}
+            onMouseLeave={() => setWorkflowPaused(false)}
+          >
+            {/* Animated horizontal progress line on md+ */}
             <div
-              className="pointer-events-none absolute left-6 right-6 top-6 hidden h-px bg-gradient-to-r from-accent/40 via-status-info/40 to-status-success/40 md:block"
+              className="pointer-events-none absolute left-6 right-6 top-6 hidden h-px bg-border md:block"
               aria-hidden="true"
-            />
-            {WORKFLOW_STAGES.map((stage) => {
+            >
+              <div
+                className="fl-spring h-full bg-gradient-to-r from-accent via-status-info to-status-success transition-all duration-500"
+                style={{ width: `${(activeStage / (WORKFLOW_STAGES.length - 1)) * 100}%` }}
+              />
+            </div>
+            {WORKFLOW_STAGES.map((stage, idx) => {
               const Icon = stage.icon;
+              const isActive = idx === activeStage;
+              const isPassed = idx <= activeStage;
               return (
-                <div
+                <button
                   key={stage.step}
-                  className="relative rounded-md border border-border bg-surface p-4 transition-colors hover:border-border-strong"
+                  type="button"
+                  onClick={() => setActiveStage(idx)}
+                  onMouseMove={handleSpotlightMove}
+                  className={`fl-spotlight-card fl-spring relative rounded-md border p-4 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    isActive
+                      ? "-translate-y-0.5 border-accent/60 bg-surface-subtle shadow-sm"
+                      : "border-border bg-surface hover:border-border-strong"
+                  }`}
                 >
                   <div className="mb-3 flex items-center justify-between">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded border border-accent/35 bg-accent-subtle text-accent">
+                    <span
+                      className={`fl-spring inline-flex h-8 w-8 items-center justify-center rounded border transition-colors duration-200 ${
+                        isPassed
+                          ? "border-accent/45 bg-accent-subtle text-accent"
+                          : "border-border bg-surface-subtle text-text-muted"
+                      }`}
+                    >
                       <Icon className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <span className="font-mono text-2xs font-semibold text-text-muted">
@@ -287,7 +330,7 @@ export function LandingPage() {
                   </div>
                   <h3 className="text-sm font-semibold text-text-primary">{stage.title}</h3>
                   <p className="mt-1.5 text-xs leading-relaxed text-text-muted">{stage.detail}</p>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -306,12 +349,14 @@ export function LandingPage() {
             </div>
 
             <div className="fl-reveal mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {CAPABILITIES.map((cap) => {
+              {CAPABILITIES.map((cap, idx) => {
                 const Icon = cap.icon;
                 return (
                   <article
                     key={cap.title}
-                    className="group rounded-md border border-border bg-surface p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/45 hover:bg-surface-subtle"
+                    onMouseMove={handleSpotlightMove}
+                    style={{ transitionDelay: `${idx * 45}ms` }}
+                    className="fl-spotlight-card fl-spring group rounded-md border border-border bg-surface p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/45 hover:bg-surface-subtle"
                   >
                     <div className="mb-3 inline-flex h-9 w-9 items-center justify-center rounded border border-border bg-surface-subtle text-accent transition-colors group-hover:border-accent/40 group-hover:bg-accent-subtle">
                       <Icon className="h-4 w-4" aria-hidden="true" />
@@ -348,7 +393,8 @@ export function LandingPage() {
                 return (
                   <div
                     key={ctrl.title}
-                    className="rounded-md border border-border bg-surface p-4"
+                    onMouseMove={handleSpotlightMove}
+                    className="fl-spotlight-card fl-spring rounded-md border border-border bg-surface p-4 transition-colors duration-200 hover:border-status-human/45"
                   >
                     <div className="flex items-center gap-2 text-xs font-semibold text-text-primary">
                       <Icon className="h-3.5 w-3.5 text-status-human" aria-hidden="true" />
