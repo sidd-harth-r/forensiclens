@@ -71,3 +71,6 @@ scratch/
 
 # Stale patch files (applied changes are tracked in source files)
 reports-diff.txt
+
+# Generated legal evaluation output (machine-specific; do not commit)
+/data/legal/evaluation_output/
