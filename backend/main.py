@@ -26,23 +26,46 @@ from app.api.behaviour import router as behaviour_router
 from app.api.audit import router as audit_router
 from app.api.bench import router as bench_router
 from app.api.workflow import router as workflow_router
+from pathlib import Path
+
 from app.config import (
     DEFAULT_EMBEDDING_MODEL,
     DEFAULT_RERANKER_MODEL,
     OFFLINE_MODE,
     SOFTWARE_VERSION,
+    get_cases_dir,
+    get_data_dir,
+    get_legal_dir,
+    get_legal_kb_path,
     get_llm_settings,
     is_auth_required,
 )
+from app.legal.elements_engine import import_extended_statutes
+from app.legal.importer import import_curated_corpus
 from app.llm.factory import get_llm_provider, shutdown_llm_provider
 
 logger = logging.getLogger(__name__)
 
 
+def _ensure_runtime_storage_and_legal_kb() -> None:
+    """Create required runtime directories and initialize legal_kb.db on fresh clones."""
+    settings = get_llm_settings()
+    for directory in (get_data_dir(), get_cases_dir(), get_legal_dir(), settings.models_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    kb_path = get_legal_kb_path()
+    if not kb_path.is_file():
+        curated_path = Path(__file__).resolve().parent / "app" / "legal" / "data" / "curated_corpus.json"
+        if curated_path.is_file():
+            logger.info("Initializing legal knowledge base at %s", kb_path)
+            import_curated_corpus(curated_path, kb_path)
+            import_extended_statutes(kb_path)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Validate the LLM configuration at startup (an unsupported provider name or an
-    # invalid value stops the server). No model is loaded here.
+    # Initialize storage directories & legal KB if absent, and validate LLM config.
+    _ensure_runtime_storage_and_legal_kb()
     settings = get_llm_settings()
     logger.info("Configured LLM provider: %s", settings.provider)
     try:

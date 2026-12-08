@@ -167,11 +167,14 @@ Place `qwen2.5-1.5b-instruct-q4_k_m.gguf` (`1,117,320,736` bytes, SHA-256 `6a1a2
 ### 3. Frontend Setup
 ```powershell
 cd ..\frontend
-npm install
+Copy-Item .env.example .env
+npm ci
 ```
 
 ### 4. Start the Application
-Case databases (`data/cases/<case_id>/case.db`) are initialized automatically when a case is created via the UI or API.
+Runtime directories (`data/cases/`, `data/legal/`, `data/models/`) and `data/legal/legal_kb.db` initialize automatically on backend startup; per-case databases (`data/cases/<case_id>/case.db`) are created and migrated automatically when a case is created.
+
+See [Setup Guide](docs/SETUP.md), [Environment Reference](docs/ENVIRONMENT.md), and [Troubleshooting](docs/TROUBLESHOOTING.md) for full details and Docker instructions (`docker compose up --build`).
 
 **Backend (PowerShell, from repo root):**
 ```powershell
